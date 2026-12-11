@@ -1,8 +1,32 @@
+
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-application = FastAPI()
+from app.core.redis import connect_redis, close_redis
 
+
+# Redis lifecycle management
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+
+    # Connect Redis when application starts
+    await connect_redis()
+
+    yield
+
+    # Disconnect Redis when application stops
+    await close_redis()
+
+
+# FastAPI application
+application = FastAPI(
+    lifespan=lifespan
+)
+
+
+# CORS configuration
 application.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -11,6 +35,8 @@ application.add_middleware(
     allow_headers=["*"],
 )
 
+
+# Existing API
 @application.get("/dev/{id}")
 def get_dev(id: int):
     return {

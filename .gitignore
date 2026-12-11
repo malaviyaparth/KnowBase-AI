@@ -1,0 +1,31 @@
+node_modules/
+frontend/node_modules/
+
+# Build files
+dist/
+build/
+coverage/
+
+__pycache__/
+*.py[cod]
+venv/
+backend/venv/
+.venv/
+
+# Python testing
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+.env
+.env.*
+!.env.example
+
+.vscode/
+.idea/
+
+*.log
+npm-debug.log*
+
+.DS_Store
+Thumbs.db
