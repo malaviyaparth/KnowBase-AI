@@ -2,24 +2,30 @@ import { useState } from 'react'
 import api from './api/axios.js'
 import './App.css'
 
+type Developer = {
+  id: number
+  name: string
+  branch: string
+}
+
 function App() {
-  const [dev, setDev] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [dev, setDev] = useState<Developer | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   const getDev = async () => {
-    setLoading(true);
-    setError("");
+    setLoading(true)
+    setError('')
 
-    const response = await api.get('/dev/1');
     try {
-      setDev(response.data);
-    } catch (error) {
-      setError("Failed to load developer");
+      const response = await api.get<Developer>('/dev/1')
+      setDev(response.data)
+    } catch {
+      setError('Failed to load developer')
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  };
+  }
 
   return (
     <div>

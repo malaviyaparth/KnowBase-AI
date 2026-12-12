@@ -1,23 +1,32 @@
-
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.redis import connect_redis, close_redis
+from app.core.database import close_database, connect_database
+from app.core.redis import close_redis, connect_redis
 
 
-# Redis lifecycle management
+# Redis and PostgreSQL lifecycle management
 @asynccontextmanager
 async def lifespan(application: FastAPI):
 
-    # Connect Redis when application starts
-    await connect_redis()
+    # Connect PostgreSQL first, then keep Redis lifecycle independent
+    await connect_database()
 
-    yield
+    try:
+        await connect_redis()
+    except Exception:
+        await close_database()
+        raise
 
-    # Disconnect Redis when application stops
-    await close_redis()
+    try:
+        yield
+    finally:
+        try:
+            await close_redis()
+        finally:
+            await close_database()
 
 
 # FastAPI application
