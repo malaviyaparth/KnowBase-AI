@@ -1,4 +1,3 @@
-
 import os
 from pathlib import Path
 
@@ -16,9 +15,9 @@ async def connect_redis():
 
     redis_url = os.getenv("REDIS_URL")
 
-    if not redis_url or not redis_url.startswith("rediss://"):
+    if not redis_url or not redis_url.startswith(("redis://", "rediss://")):
         raise ValueError(
-            "Invalid REDIS_URL. Expected a rediss:// TCP URL"
+            "Invalid REDIS_URL. Expected a redis:// or rediss:// URL"
         )
 
     redis_client = redis.from_url(

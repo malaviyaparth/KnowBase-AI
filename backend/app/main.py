@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.database import close_database, connect_database
 from app.core.redis import close_redis, connect_redis
+from app.api.routes.auth import router as auth_router
+from app.api.routes.superadmin_admins import router as superadmin_admins_router
 
 
 # Redis and PostgreSQL lifecycle management
@@ -53,3 +55,7 @@ def get_dev(id: int):
         "name": "Parth",
         "branch": "Computer Engineering"
     }
+
+# Include the authentication and SuperAdmin routers
+application.include_router(auth_router)
+application.include_router(superadmin_admins_router)
