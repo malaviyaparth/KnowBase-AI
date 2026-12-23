@@ -34,6 +34,7 @@ from app.schemas.activation import (
     ActivationValidateResponse,
 )
 from app.services import token_service
+from app.services.department_service import ensure_department_accepts_members
 
 _user_repo = UserRepository()
 
@@ -117,6 +118,9 @@ def _create_membership_if_absent(db: Session, token: ActionToken, user: User, ro
             status_code=status.HTTP_409_CONFLICT,
             detail="User is already a member of this organization",
         )
+
+    if token.department_id is not None:
+        ensure_department_accepts_members(db, token.organization_id, token.department_id)
 
     membership = Membership(
         user_id=user.id,
@@ -228,6 +232,8 @@ class OwnerActivationHandler:
                 )
 
         if target_org_id is not None:
+            if token.department_id is not None:
+                ensure_department_accepts_members(db, target_org_id, token.department_id)
             db.add(
                 Membership(
                     user_id=user.id,
