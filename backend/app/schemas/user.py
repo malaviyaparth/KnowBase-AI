@@ -17,11 +17,30 @@ class UserResponse(BaseModel):
     department_id: UUID | None = None
 
 
-class AdminCreate(BaseModel):
-    username: str
+class AdminInviteCreate(BaseModel):
     email: EmailStr
-    full_name: str = Field(min_length=1, max_length=255)
-    password: str
+
+
+class AdminInvitationItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: EmailStr
+    purpose: str
+    status: str
+    role_id: int | None = None
+    invited_by: UUID | None = None
+    expires_at: datetime
+    used_at: datetime | None = None
+    revoked_at: datetime | None = None
+    created_at: datetime
+
+
+class AdminInvitationListResponse(BaseModel):
+    items: list[AdminInvitationItem]
+    total: int
+    page: int
+    page_size: int
 
 
 class AdminStatusUpdate(BaseModel):

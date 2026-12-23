@@ -141,27 +141,17 @@ class AdminInviteHandler:
         existing_user: User | None,
     ) -> User:
         if existing_user is not None:
-            if existing_user.role_id is not None:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User already holds a platform role")
-            has_memberships = db.scalar(
-                select(Membership.id).where(Membership.user_id == existing_user.id).limit(1)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email already belongs to an existing account",
             )
-            if has_memberships is not None:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Platform accounts cannot hold organization memberships",
-                )
-            user = _resolve_or_create_invite_user(db, token, payload, existing_user, user_role_id=RoleEnum.ADMIN.value)
-            user.role_id = token.role_id or RoleEnum.ADMIN.value
-            db.flush()
-            return user
 
         return _resolve_or_create_invite_user(
             db,
             token,
             payload,
             None,
-            user_role_id=token.role_id or RoleEnum.ADMIN.value,
+            user_role_id=RoleEnum.ADMIN.value,
         )
 
 

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select, update
@@ -83,6 +83,42 @@ class ActionTokenRepository:
         result = db.execute(stmt)
         return int(result.rowcount or 0)
 
+    def list_by_purpose(
+        self,
+        db: Session,
+        *,
+        purpose: str,
+        status_filter: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[ActionToken], int]:
+        stmt = select(ActionToken).where(ActionToken.purpose == purpose)
+        now = datetime.now(timezone.utc)
+        if status_filter == "used":
+            stmt = stmt.where(ActionToken.used_at.is_not(None))
+        elif status_filter == "revoked":
+            stmt = stmt.where(ActionToken.used_at.is_(None), ActionToken.revoked_at.is_not(None))
+        elif status_filter == "expired":
+            stmt = stmt.where(
+                ActionToken.used_at.is_(None),
+                ActionToken.revoked_at.is_(None),
+                ActionToken.expires_at <= now,
+            )
+        elif status_filter == "pending":
+            stmt = stmt.where(
+                ActionToken.used_at.is_(None),
+                ActionToken.revoked_at.is_(None),
+                ActionToken.expires_at > now,
+            )
+
+        total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        items = db.scalars(
+            stmt.order_by(ActionToken.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).all()
+        return list(items), total
+
     def create(self, db: Session, **values) -> ActionToken:
         token = ActionToken(**values)
         db.add(token)
@@ -110,3 +146,39 @@ class ActionTokenRepository:
         )
         result = db.execute(stmt)
         return int(result.rowcount or 0)
+
+    def list_by_purpose(
+        self,
+        db: Session,
+        *,
+        purpose: str,
+        status_filter: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[ActionToken], int]:
+        stmt = select(ActionToken).where(ActionToken.purpose == purpose)
+        now = datetime.now(timezone.utc)
+        if status_filter == "used":
+            stmt = stmt.where(ActionToken.used_at.is_not(None))
+        elif status_filter == "revoked":
+            stmt = stmt.where(ActionToken.used_at.is_(None), ActionToken.revoked_at.is_not(None))
+        elif status_filter == "expired":
+            stmt = stmt.where(
+                ActionToken.used_at.is_(None),
+                ActionToken.revoked_at.is_(None),
+                ActionToken.expires_at <= now,
+            )
+        elif status_filter == "pending":
+            stmt = stmt.where(
+                ActionToken.used_at.is_(None),
+                ActionToken.revoked_at.is_(None),
+                ActionToken.expires_at > now,
+            )
+
+        total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        items = db.scalars(
+            stmt.order_by(ActionToken.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).all()
+        return list(items), total

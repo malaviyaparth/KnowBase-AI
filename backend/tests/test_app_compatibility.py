@@ -18,12 +18,15 @@ from app.services import admin_service, auth_service
 
 
 def test_fastapi_app_routes_registered():
-    paths = set(application.openapi()["paths"].keys())
+    openapi_paths = application.openapi()["paths"]
+    paths = set(openapi_paths.keys())
     assert "/api/auth/login" in paths
     assert "/api/auth/select-company" in paths
     assert "/api/auth/me" in paths
     assert "/api/auth/change-password" in paths
     assert "/api/superadmin/admins/" in paths
+    assert "/api/superadmin/admins/invitations" in paths
+    assert "post" not in openapi_paths["/api/superadmin/admins/"]
 
 
 def test_create_access_token_claims_sub_org_optional_ver_iat_exp():
@@ -157,22 +160,33 @@ def test_auth_login_rejects_company_user_with_no_memberships(monkeypatch):
     assert exc.value.status_code == 401
 
 
-def test_create_admin_does_not_pass_removed_columns(monkeypatch):
+def test_admin_invitation_does_not_create_user_until_activated(monkeypatch):
     superadmin = User(id=uuid4(), username="sa", email="sa@knowbase.ai", full_name="SA", password_hash="h", role_id=1)
-    captured = {}
+    created_users = []
 
-    def fake_create(db, **values):
-        captured.update(values)
-        return User(id=uuid4(), **values)
-
-    monkeypatch.setattr(admin_service.repo, "get_by_username", lambda db, u: None)
     monkeypatch.setattr(admin_service.repo, "get_by_email", lambda db, e: None)
-    monkeypatch.setattr(admin_service.repo, "create", fake_create)
+    monkeypatch.setattr(admin_service.repo, "create", lambda db, **v: created_users.append(v))
+    monkeypatch.setattr(
+        "app.services.admin_service.token_service.create_token",
+        lambda db, **kw: (
+            SimpleNamespace(
+                id=uuid4(),
+                email=kw["email"],
+                purpose=kw["purpose"].value,
+                role_id=kw["role_id"],
+                invited_by=kw["invited_by"],
+                expires_at=datetime.now(timezone.utc),
+                used_at=None,
+                revoked_at=None,
+                created_at=datetime.now(timezone.utc),
+            ),
+            "raw-tok",
+        ),
+    )
+    monkeypatch.setattr("app.services.admin_service.enqueue_activation_email", lambda *a, **kw: None)
 
-    db = MagicMock()
-    created = admin_service.create_admin(db, superadmin, "AdminUser", "Admin@KnowBase.ai", "Admin User", "StrongPass1!")
-    assert "organization_id" not in captured
-    assert "department_id" not in captured
-    assert created.username == "adminuser"
-    assert created.email == "admin@knowbase.ai"
-    assert created.role_id == 2
+    bg = MagicMock()
+    token = admin_service.create_admin_invitation(MagicMock(), superadmin, "Admin@KnowBase.ai", bg)
+    assert token.email == "admin@knowbase.ai"
+    assert token.role_id == 2
+    assert created_users == []
