@@ -1,13 +1,20 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.database.session import get_db
 from app.core.deps import get_current_user
+from app.database.session import get_db
+from app.models.membership import Membership
 from app.models.user import User
-from app.schemas.auth import ChangePasswordRequest, LoginRequest, LoginResponse
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    LoginRequest,
+    LoginResponse,
+    MembershipSummary,
+    SelectCompanyRequest,
+    SelectCompanyResponse,
+)
 from app.schemas.user import UserResponse
-from app.services.auth_service import change_password, login
-
+from app.services.auth_service import change_password, login, select_company
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -22,10 +29,38 @@ def _user_shape(user: User) -> UserResponse:
     )
 
 
+def _membership_shape(membership: Membership) -> MembershipSummary:
+    return MembershipSummary(
+        organization_id=membership.organization_id,
+        name=membership.organization.name,
+        role=membership.role.name,
+        department_id=membership.department_id,
+    )
+
+
 @router.post("/login", response_model=LoginResponse)
 def login_endpoint(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    token, expires_in, user = login(db, payload.identifier, payload.password, request)
-    return LoginResponse(access_token=token, expires_in=expires_in, user=_user_shape(user))
+    token, expires_in, user, memberships = login(db, payload.identifier, payload.password, request)
+    return LoginResponse(
+        access_token=token,
+        expires_in=expires_in,
+        user=_user_shape(user),
+        memberships=[_membership_shape(m) for m in memberships],
+    )
+
+
+@router.post("/select-company", response_model=SelectCompanyResponse)
+def select_company_endpoint(
+    payload: SelectCompanyRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    token, expires_in, membership = select_company(db, current_user, payload.organization_id)
+    return SelectCompanyResponse(
+        access_token=token,
+        expires_in=expires_in,
+        membership=_membership_shape(membership),
+    )
 
 
 @router.get("/me", response_model=UserResponse)

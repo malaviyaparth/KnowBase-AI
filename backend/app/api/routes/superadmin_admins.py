@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from app.core.deps import require_roles
+from app.core.deps import require_platform_roles
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.user import AdminCreate, AdminListItem, AdminListResponse, AdminStatusUpdate
@@ -11,7 +11,7 @@ from app.services.admin_service import create_admin, get_admin, list_admins, set
 
 
 router = APIRouter(prefix="/api/superadmin/admins", tags=["SuperAdmin - Admin Management"])
-superadmin_only = require_roles("SuperAdmin")
+superadmin_only = require_platform_roles("SuperAdmin")
 
 
 def _admin_item(user: User) -> AdminListItem:

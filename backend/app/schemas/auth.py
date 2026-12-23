@@ -1,6 +1,15 @@
+from uuid import UUID
+
 from pydantic import BaseModel, Field
 
 from app.schemas.user import UserResponse
+
+
+class MembershipSummary(BaseModel):
+    organization_id: UUID
+    name: str
+    role: str
+    department_id: UUID | None = None
 
 
 class LoginRequest(BaseModel):
@@ -13,6 +22,18 @@ class LoginResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: UserResponse
+    memberships: list[MembershipSummary] = []
+
+
+class SelectCompanyRequest(BaseModel):
+    organization_id: UUID
+
+
+class SelectCompanyResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    membership: MembershipSummary
 
 
 class ChangePasswordRequest(BaseModel):

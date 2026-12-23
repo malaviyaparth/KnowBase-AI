@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from app.api.routes.auth import _user_shape
 from app.api.routes.superadmin_admins import _admin_item
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_token_payload, get_current_user, require_platform_roles
 from app.core.security import create_access_token, decode_access_token, hash_password
 from app.main import application
 from app.models.role import Role
@@ -20,12 +20,13 @@ from app.services import admin_service, auth_service
 def test_fastapi_app_routes_registered():
     paths = set(application.openapi()["paths"].keys())
     assert "/api/auth/login" in paths
+    assert "/api/auth/select-company" in paths
     assert "/api/auth/me" in paths
     assert "/api/auth/change-password" in paths
     assert "/api/superadmin/admins/" in paths
 
 
-def test_create_access_token_for_platform_and_company_users():
+def test_create_access_token_claims_sub_org_optional_ver_iat_exp():
     platform_user = User(
         id=uuid4(),
         username="superadmin",
@@ -35,14 +36,15 @@ def test_create_access_token_for_platform_and_company_users():
         role_id=1,
         token_version=0,
     )
-    platform_user.role = Role(id=1, name="SuperAdmin")
-
     token, expires_in = create_access_token(platform_user)
     payload = decode_access_token(token)
     assert expires_in > 0
-    assert payload["role"] == "SuperAdmin"
-    assert payload["token_version"] == 0
+    assert payload["sub"] == str(platform_user.id)
+    assert payload["ver"] == 0
+    assert "org" not in payload
+    assert "iat" in payload and "exp" in payload
 
+    org_id = uuid4()
     company_user = User(
         id=uuid4(),
         username="owner",
@@ -52,12 +54,12 @@ def test_create_access_token_for_platform_and_company_users():
         role_id=None,
         token_version=3,
     )
-    company_user.role = None
-
-    token2, _ = create_access_token(company_user)
+    token2, _ = create_access_token(company_user, organization_id=org_id)
     payload2 = decode_access_token(token2)
-    assert payload2["role"] is None
-    assert payload2["token_version"] == 3
+    assert payload2["sub"] == str(company_user.id)
+    assert payload2["org"] == str(org_id)
+    assert payload2["ver"] == 3
+    assert "iat" in payload2 and "exp" in payload2
 
 
 def test_get_current_user_rejects_stale_token_version(monkeypatch):
@@ -78,12 +80,13 @@ def test_get_current_user_rejects_stale_token_version(monkeypatch):
 
     monkeypatch.setattr("app.core.deps.UserRepository.get_by_id", lambda self, db, uid: user)
     creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=stale_token)
+    payload = get_current_token_payload(credentials=creds)
     with pytest.raises(HTTPException) as exc:
-        get_current_user(credentials=creds, db=MagicMock())
+        get_current_user(payload=payload, db=MagicMock())
     assert exc.value.status_code == 401
 
 
-def test_require_roles_rejects_user_without_platform_role():
+def test_require_platform_roles_rejects_user_without_platform_role():
     company_user = User(
         id=uuid4(),
         username="member",
@@ -95,7 +98,7 @@ def test_require_roles_rejects_user_without_platform_role():
         is_active=True,
     )
     company_user.role = None
-    dep = require_roles("SuperAdmin")
+    dep = require_platform_roles("SuperAdmin")
     with pytest.raises(HTTPException) as exc:
         dep(current_user=company_user)
     assert exc.value.status_code == 403
@@ -131,7 +134,7 @@ def test_route_response_shapes_work_without_org_dept_columns():
     assert _user_shape(user).role is None
 
 
-def test_auth_login_rejects_company_user_without_attribute_error(monkeypatch):
+def test_auth_login_rejects_company_user_with_no_memberships(monkeypatch):
     company_user = User(
         id=uuid4(),
         username="employee1",
@@ -146,6 +149,7 @@ def test_auth_login_rejects_company_user_without_attribute_error(monkeypatch):
 
     monkeypatch.setattr(auth_service, "_redis_client", lambda: None)
     monkeypatch.setattr("app.services.auth_service.UserRepository.get_by_identifier", lambda self, db, ident: company_user)
+    monkeypatch.setattr("app.services.auth_service.MembershipRepository.list_active_for_user", lambda self, db, uid: [])
 
     fake_request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
     with pytest.raises(HTTPException) as exc:

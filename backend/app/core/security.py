@@ -49,16 +49,17 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return False
 
 
-def create_access_token(user: User) -> tuple[str, int]:
+def create_access_token(user: User, organization_id: uuid.UUID | None = None) -> tuple[str, int]:
     now = datetime.now(timezone.utc)
     expires = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    payload = {
+    payload: dict[str, object] = {
         "sub": str(user.id),
-        "role": user.role.name if user.role else None,
-        "token_version": user.token_version,
+        "ver": user.token_version,
         "iat": now,
         "exp": expires,
     }
+    if organization_id is not None:
+        payload["org"] = str(organization_id)
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM), int((expires - now).total_seconds())
 
 
