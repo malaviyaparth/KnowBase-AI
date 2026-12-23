@@ -12,7 +12,7 @@ from app.database.base import Base
 
 if TYPE_CHECKING:
     from app.models.department import Department
-    from app.models.user import User
+    from app.models.membership import Membership
 
 
 class Organization(Base):
@@ -61,9 +61,9 @@ class Organization(Base):
         back_populates="organization",
         lazy="select",
     )
-    users: Mapped[list[User]] = relationship(
-        "User",
-        foreign_keys="[User.organization_id]",
+    memberships: Mapped[list[Membership]] = relationship(
+        "Membership",
+        foreign_keys="[Membership.organization_id]",
         back_populates="organization",
         overlaps="department",
         lazy="select",

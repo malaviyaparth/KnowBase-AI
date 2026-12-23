@@ -11,8 +11,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base
 
 if TYPE_CHECKING:
+    from app.models.membership import Membership
     from app.models.organization import Organization
-    from app.models.user import User
 
 
 class Department(Base):
@@ -21,7 +21,7 @@ class Department(Base):
     __tablename__ = "departments"
     __table_args__ = (
         UniqueConstraint("organization_id", "name"),
-        # Supports composite foreign keys from tenant-scoped tables such as users.
+        # Supports composite foreign keys from tenant-scoped tables such as memberships.
         UniqueConstraint("organization_id", "id"),
     )
 
@@ -60,10 +60,10 @@ class Department(Base):
         back_populates="departments",
         lazy="select",
     )
-    users: Mapped[list[User]] = relationship(
-        "User",
-        foreign_keys="[User.organization_id, User.department_id]",
+    memberships: Mapped[list[Membership]] = relationship(
+        "Membership",
+        foreign_keys="[Membership.organization_id, Membership.department_id]",
         back_populates="department",
-        overlaps="organization,users",
+        overlaps="organization,memberships",
         lazy="select",
     )

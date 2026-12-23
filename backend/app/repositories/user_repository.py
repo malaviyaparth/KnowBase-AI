@@ -11,12 +11,12 @@ from app.models.user import User
 
 class UserRepository:
     def get_by_id(self, db: Session, user_id: UUID) -> User | None:
-        return db.scalar(select(User).join(Role).where(User.id == user_id))
+        return db.scalar(select(User).outerjoin(Role).where(User.id == user_id))
 
     def get_by_identifier(self, db: Session, identifier: str) -> User | None:
         value = identifier.lower()
         return db.scalar(
-            select(User).join(Role).where(or_(func.lower(User.username) == value, func.lower(User.email) == value))
+            select(User).outerjoin(Role).where(or_(func.lower(User.username) == value, func.lower(User.email) == value))
         )
 
     def get_by_username(self, db: Session, username: str) -> User | None:

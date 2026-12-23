@@ -1,4 +1,4 @@
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 
 
 class RoleEnum(IntEnum):
@@ -20,3 +20,29 @@ ROLE_NAMES: dict[RoleEnum, str] = {
     RoleEnum.HR: "HR",
     RoleEnum.EMPLOYEE: "Employee",
 }
+
+PLATFORM_ROLE_IDS: tuple[int, ...] = (RoleEnum.SUPER_ADMIN.value, RoleEnum.ADMIN.value)
+COMPANY_ROLE_IDS: tuple[int, ...] = (
+    RoleEnum.COMPANY_OWNER.value,
+    RoleEnum.MANAGER.value,
+    RoleEnum.HR.value,
+    RoleEnum.EMPLOYEE.value,
+)
+
+
+class ActionTokenPurpose(StrEnum):
+    """Supported one-time action token purposes."""
+
+    ADMIN_INVITE = "admin_invite"
+    OWNER_ACTIVATION = "owner_activation"
+    MEMBER_INVITE = "member_invite"
+    PASSWORD_RESET = "password_reset"
+
+
+class RegistrationStatus(StrEnum):
+    """Workflow statuses for company registration requests."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    ACTIVATED = "activated"
+    REJECTED = "rejected"

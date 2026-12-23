@@ -9,8 +9,8 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
-    ForeignKeyConstraint,
     Index,
+    Integer,
     SmallInteger,
     String,
     func,
@@ -23,13 +23,12 @@ from app.core.constants import RoleEnum
 from app.database.base import Base
 
 if TYPE_CHECKING:
-    from app.models.department import Department
-    from app.models.organization import Organization
+    from app.models.membership import Membership
     from app.models.role import Role
 
 
 class User(Base):
-    """Platform and organization user account entity."""
+    """Global user account entity (platform roles on users; company roles on memberships)."""
 
     __tablename__ = "users"
 
@@ -42,19 +41,16 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    role_id: Mapped[int] = mapped_column(
+    role_id: Mapped[int | None] = mapped_column(
         SmallInteger,
         ForeignKey("roles.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    token_version: Mapped[int] = mapped_column(
+        Integer,
         nullable=False,
-    )
-    organization_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("organizations.id", ondelete="RESTRICT"),
-        nullable=True,
-    )
-    department_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        nullable=True,
+        default=0,
+        server_default=text("0"),
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean,
@@ -97,39 +93,18 @@ class User(Base):
             postgresql_where=text(f"role_id = {RoleEnum.SUPER_ADMIN.value}"),
         ),
         CheckConstraint(
-            f"(role_id NOT IN ({RoleEnum.SUPER_ADMIN.value}, {RoleEnum.ADMIN.value})) "
-            "OR (organization_id IS NULL AND department_id IS NULL)",
-            name="platform_roles_no_org_dept",
-        ),
-        CheckConstraint(
-            "department_id IS NULL OR organization_id IS NOT NULL",
-            name="department_requires_organization",
-        ),
-        ForeignKeyConstraint(
-            ["organization_id", "department_id"],
-            ["departments.organization_id", "departments.id"],
-            ondelete="RESTRICT",
-            match="SIMPLE",
+            f"role_id IS NULL OR role_id IN ({RoleEnum.SUPER_ADMIN.value}, {RoleEnum.ADMIN.value})",
+            name="platform_role_only",
         ),
         Index(None, "role_id"),
-        Index(None, "organization_id"),
-        Index(None, "department_id"),
         Index(None, "created_by"),
         Index(None, "is_active", "deleted_at"),
     )
 
-    role: Mapped[Role] = relationship("Role", back_populates="users", lazy="select")
-    organization: Mapped[Organization | None] = relationship(
-        "Organization",
-        foreign_keys=[organization_id],
-        back_populates="users",
-        overlaps="department",
-        lazy="select",
-    )
-    department: Mapped[Department | None] = relationship(
-        "Department",
-        foreign_keys=[organization_id, department_id],
-        back_populates="users",
-        overlaps="organization,users",
+    role: Mapped[Role | None] = relationship("Role", back_populates="users", lazy="select")
+    memberships: Mapped[list[Membership]] = relationship(
+        "Membership",
+        foreign_keys="[Membership.user_id]",
+        back_populates="user",
         lazy="select",
     )

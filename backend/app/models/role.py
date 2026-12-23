@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base
 
 if TYPE_CHECKING:
+    from app.models.membership import Membership
     from app.models.user import User
 
 
@@ -27,3 +28,8 @@ class Role(Base):
     )
 
     users: Mapped[list[User]] = relationship("User", back_populates="role", lazy="select")
+    memberships: Mapped[list[Membership]] = relationship(
+        "Membership",
+        back_populates="role",
+        lazy="select",
+    )

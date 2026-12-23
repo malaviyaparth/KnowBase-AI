@@ -18,9 +18,7 @@ def _user_shape(user: User) -> UserResponse:
         username=user.username,
         email=user.email,
         full_name=user.full_name,
-        role=user.role.name,
-        organization_id=user.organization_id,
-        department_id=user.department_id,
+        role=user.role.name if user.role else None,
     )
 
 

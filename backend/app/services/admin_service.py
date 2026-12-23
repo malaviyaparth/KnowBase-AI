@@ -37,8 +37,6 @@ def create_admin(db: Session, superadmin: User, username: str, email: str, full_
             full_name=full_name.strip(),
             password_hash=hash_password(password),
             role_id=2,
-            organization_id=None,
-            department_id=None,
             is_active=True,
             created_by=superadmin.id,
         )

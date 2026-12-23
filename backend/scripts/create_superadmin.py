@@ -59,8 +59,6 @@ def main() -> None:
                 full_name=value.full_name.strip(),
                 password_hash=hash_password(password),
                 role_id=1,
-                organization_id=None,
-                department_id=None,
                 is_active=True,
             )
             db.add(user)

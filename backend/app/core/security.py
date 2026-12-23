@@ -54,7 +54,8 @@ def create_access_token(user: User) -> tuple[str, int]:
     expires = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
         "sub": str(user.id),
-        "role": user.role.name,
+        "role": user.role.name if user.role else None,
+        "token_version": user.token_version,
         "iat": now,
         "exp": expires,
     }

@@ -68,6 +68,7 @@ def login(db: Session, identifier: str, password: str, request: Request):
         or not password_matches
         or not user.is_active
         or user.deleted_at is not None
+        or user.role is None
         or user.role.name not in ALLOWED_LOGIN_ROLES
     )
     if failure:

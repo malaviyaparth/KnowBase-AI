@@ -12,7 +12,7 @@ class UserResponse(BaseModel):
     username: str
     email: EmailStr
     full_name: str
-    role: str
+    role: str | None = None
     organization_id: UUID | None = None
     department_id: UUID | None = None
 
@@ -35,7 +35,7 @@ class AdminListItem(BaseModel):
     username: str
     email: EmailStr
     full_name: str
-    role: str
+    role: str | None = None
     organization_id: UUID | None = None
     department_id: UUID | None = None
     is_active: bool
