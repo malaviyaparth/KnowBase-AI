@@ -24,6 +24,15 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 INVITE_EXPIRE_HOURS = int(os.getenv("INVITE_EXPIRE_HOURS", "48"))
 EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "smtp" if SMTP_HOST else "console").strip().lower()
 
+_raw_upload_dir = os.getenv("REGISTRATION_UPLOAD_DIR", "").strip()
+REGISTRATION_UPLOAD_DIR = (
+    (Path(_raw_upload_dir) if Path(_raw_upload_dir).is_absolute() else (BACKEND_DIR / _raw_upload_dir))
+    if _raw_upload_dir
+    else (BACKEND_DIR / "storage" / "registrations")
+)
+COMPANY_REQUEST_RATE_LIMIT_ATTEMPTS = int(os.getenv("COMPANY_REQUEST_RATE_LIMIT_ATTEMPTS", "3"))
+COMPANY_REQUEST_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("COMPANY_REQUEST_RATE_LIMIT_WINDOW_SECONDS", "3600"))
+
 
 if not JWT_SECRET_KEY:
     raise RuntimeError("JWT_SECRET_KEY is not configured in backend/.env")

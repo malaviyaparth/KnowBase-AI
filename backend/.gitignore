@@ -26,4 +26,7 @@ htmlcov/
 .vscode/
 .idea/
 
+# Uploaded files
+storage/
+
 postman

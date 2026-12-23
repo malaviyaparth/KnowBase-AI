@@ -7,6 +7,10 @@ from app.core.database import close_database, connect_database
 from app.core.redis import close_redis, connect_redis
 from app.api.routes.activation import router as activation_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.company_requests import (
+    admin_router as company_requests_admin_router,
+    public_router as company_requests_public_router,
+)
 from app.api.routes.superadmin_admins import router as superadmin_admins_router
 
 
@@ -57,7 +61,9 @@ def get_dev(id: int):
         "branch": "Computer Engineering"
     }
 
-# Include the authentication, activation, and SuperAdmin routers
+# Include the authentication, activation, company requests, and SuperAdmin routers
 application.include_router(auth_router)
 application.include_router(activation_router)
+application.include_router(company_requests_public_router)
+application.include_router(company_requests_admin_router)
 application.include_router(superadmin_admins_router)
