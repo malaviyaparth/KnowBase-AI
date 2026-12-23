@@ -1,18 +1,22 @@
 import logging
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
 import redis
-from fastapi import HTTPException, Request, UploadFile, status
+from fastapi import BackgroundTasks, HTTPException, Request, UploadFile, status
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from app.core import config
-from app.core.constants import RegistrationStatus
+from app.core.constants import ActionTokenPurpose, RegistrationStatus, RoleEnum
 from app.models.company_registration_request import CompanyRegistrationRequest
 from app.models.registration_document import RegistrationDocument
+from app.models.user import User
 from app.repositories.company_request_repository import CompanyRequestRepository
+from app.services import token_service
+from app.services.email_service import enqueue_activation_email, enqueue_rejection_email
 
 logger = logging.getLogger(__name__)
 
@@ -308,3 +312,160 @@ def get_company_request_document_file(
         )
 
     return doc, file_path
+
+
+def approve_company_request(
+    db: Session,
+    *,
+    request_id: UUID,
+    reviewer: User,
+    background_tasks: BackgroundTasks,
+) -> CompanyRegistrationRequest:
+    reg_request = repo.get_by_id(db, request_id, for_update=True)
+    if reg_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Company registration request not found",
+        )
+    if reg_request.status != RegistrationStatus.PENDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot approve request with status '{reg_request.status}'",
+        )
+    if repo.is_company_name_registered(db, reg_request.company_name):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A company with this name is already registered",
+        )
+    if repo.is_platform_account_email(db, reg_request.email):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email belongs to a platform account",
+        )
+
+    reg_request.status = RegistrationStatus.APPROVED.value
+    reg_request.reviewed_by = reviewer.id
+    reg_request.reviewed_at = datetime.now(timezone.utc)
+
+    token, raw_token = token_service.create_token(
+        db,
+        purpose=ActionTokenPurpose.OWNER_ACTIVATION,
+        email=reg_request.email,
+        full_name=reg_request.owner_name,
+        role_id=RoleEnum.COMPANY_OWNER.value,
+        registration_request_id=reg_request.id,
+        invited_by=reviewer.id,
+    )
+    db.commit()
+    db.refresh(reg_request)
+
+    enqueue_activation_email(
+        background_tasks,
+        to_email=token.email,
+        purpose=ActionTokenPurpose.OWNER_ACTIVATION,
+        raw_token=raw_token,
+        full_name=reg_request.owner_name,
+        company_name=reg_request.company_name,
+        role_name="CompanyOwner",
+    )
+    return reg_request
+
+
+def reject_company_request(
+    db: Session,
+    *,
+    request_id: UUID,
+    reason: str,
+    reviewer: User,
+    background_tasks: BackgroundTasks,
+) -> CompanyRegistrationRequest:
+    clean_reason = reason.strip()
+    if not clean_reason:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Rejection reason is required",
+        )
+
+    reg_request = repo.get_by_id(db, request_id, for_update=True)
+    if reg_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Company registration request not found",
+        )
+    if reg_request.status != RegistrationStatus.PENDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot reject request with status '{reg_request.status}'",
+        )
+
+    stored_paths = [doc.stored_path for doc in reg_request.documents]
+
+    reg_request.status = RegistrationStatus.REJECTED.value
+    reg_request.rejection_reason = clean_reason
+    reg_request.reviewed_by = reviewer.id
+    reg_request.reviewed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(reg_request)
+
+    upload_root = Path(config.REGISTRATION_UPLOAD_DIR).resolve()
+    files_to_remove: list[Path] = []
+    for rel_path in stored_paths:
+        resolved = (upload_root / rel_path).resolve()
+        if resolved.is_relative_to(upload_root):
+            files_to_remove.append(resolved)
+    _cleanup_files(files_to_remove, (upload_root / str(reg_request.id)).resolve())
+
+    enqueue_rejection_email(
+        background_tasks,
+        to_email=reg_request.email,
+        owner_name=reg_request.owner_name,
+        company_name=reg_request.company_name,
+        reason=clean_reason,
+    )
+    return reg_request
+
+
+def resend_company_request_activation(
+    db: Session,
+    *,
+    request_id: UUID,
+    reviewer: User,
+    background_tasks: BackgroundTasks,
+) -> CompanyRegistrationRequest:
+    reg_request = repo.get_by_id(db, request_id, for_update=True)
+    if reg_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Company registration request not found",
+        )
+    if reg_request.status != RegistrationStatus.APPROVED.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Activation can only be resent for approved requests",
+        )
+    if repo.is_platform_account_email(db, reg_request.email):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email belongs to a platform account",
+        )
+
+    token, raw_token = token_service.create_token(
+        db,
+        purpose=ActionTokenPurpose.OWNER_ACTIVATION,
+        email=reg_request.email,
+        full_name=reg_request.owner_name,
+        role_id=RoleEnum.COMPANY_OWNER.value,
+        registration_request_id=reg_request.id,
+        invited_by=reviewer.id,
+        commit=True,
+    )
+    enqueue_activation_email(
+        background_tasks,
+        to_email=token.email,
+        purpose=ActionTokenPurpose.OWNER_ACTIVATION,
+        raw_token=raw_token,
+        full_name=reg_request.owner_name,
+        company_name=reg_request.company_name,
+        role_name="CompanyOwner",
+    )
+    return reg_request

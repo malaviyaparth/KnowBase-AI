@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.database import close_database, connect_database
 from app.core.redis import close_redis, connect_redis
 from app.api.routes.activation import router as activation_router
+from app.api.routes.admin_organizations import router as admin_organizations_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.company_requests import (
     admin_router as company_requests_admin_router,
@@ -66,4 +67,5 @@ application.include_router(auth_router)
 application.include_router(activation_router)
 application.include_router(company_requests_public_router)
 application.include_router(company_requests_admin_router)
+application.include_router(admin_organizations_router)
 application.include_router(superadmin_admins_router)

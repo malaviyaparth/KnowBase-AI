@@ -28,6 +28,8 @@ def test_fastapi_app_routes_registered():
     assert "/api/superadmin/admins/invitations" in paths
     assert "/api/company-requests" in paths
     assert "/api/admin/company-requests" in paths
+    assert "/api/admin/organizations" in paths
+    assert "/api/admin/organizations/{id}/status" in paths
     assert "post" not in openapi_paths["/api/superadmin/admins/"]
 
 

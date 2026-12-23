@@ -1,18 +1,25 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_platform_roles
 from app.database.session import get_db
 from app.models.user import User
-from app.schemas.company_request import CompanyRequestItem, CompanyRequestListResponse
+from app.schemas.company_request import (
+    CompanyRequestItem,
+    CompanyRequestListResponse,
+    CompanyRequestReject,
+)
 from app.services.company_request_service import (
+    approve_company_request,
     get_company_request,
     get_company_request_document_file,
     list_company_requests,
+    reject_company_request,
+    resend_company_request_activation,
     submit_company_request,
 )
 
@@ -90,4 +97,52 @@ def download_company_request_document_endpoint(
         path=str(file_path),
         media_type="application/pdf",
         filename=doc.original_name,
+    )
+
+
+@admin_router.post("/{id}/approve", response_model=CompanyRequestItem)
+def approve_company_request_endpoint(
+    id: UUID,
+    background_tasks: BackgroundTasks,
+    reviewer: User = Depends(admin_or_superadmin),
+    db: Session = Depends(get_db),
+):
+    return CompanyRequestItem.model_validate(
+        approve_company_request(db, request_id=id, reviewer=reviewer, background_tasks=background_tasks)
+    )
+
+
+@admin_router.post("/{id}/reject", response_model=CompanyRequestItem)
+def reject_company_request_endpoint(
+    id: UUID,
+    payload: CompanyRequestReject,
+    background_tasks: BackgroundTasks,
+    reviewer: User = Depends(admin_or_superadmin),
+    db: Session = Depends(get_db),
+):
+    return CompanyRequestItem.model_validate(
+        reject_company_request(
+            db,
+            request_id=id,
+            reason=payload.reason,
+            reviewer=reviewer,
+            background_tasks=background_tasks,
+        )
+    )
+
+
+@admin_router.post("/{id}/resend-activation", response_model=CompanyRequestItem)
+def resend_company_request_activation_endpoint(
+    id: UUID,
+    background_tasks: BackgroundTasks,
+    reviewer: User = Depends(admin_or_superadmin),
+    db: Session = Depends(get_db),
+):
+    return CompanyRequestItem.model_validate(
+        resend_company_request_activation(
+            db,
+            request_id=id,
+            reviewer=reviewer,
+            background_tasks=background_tasks,
+        )
     )

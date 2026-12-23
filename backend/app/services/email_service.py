@@ -298,3 +298,90 @@ def enqueue_activation_email(
         frontend_url=frontend_url,
         backend=backend,
     )
+
+
+def render_rejection_email(
+    *,
+    to_email: str,
+    owner_name: str | None,
+    company_name: str,
+    reason: str,
+) -> EmailPayload:
+    """Render plain-text and HTML-escaped rejection notification emails."""
+    greeting_name = owner_name.strip() if owner_name and owner_name.strip() else "there"
+    subject = _sanitize_header(f"Update on your {company_name} registration request")
+
+    text_body = (
+        f"Hello {greeting_name},\n\n"
+        f"Your registration request for {company_name} on KnowBase AI was not approved.\n\n"
+        f"Reason:\n{reason}\n\n"
+        "You may submit a new registration request once the issue above is addressed.\n"
+    )
+
+    esc_greeting = html.escape(greeting_name, quote=True)
+    esc_company = html.escape(company_name, quote=True)
+    esc_reason = html.escape(reason, quote=True)
+
+    html_body = (
+        "<!DOCTYPE html>"
+        "<html><body style=\"font-family: Arial, sans-serif; color: #1f2937; line-height: 1.5;\">"
+        "<h2>Company Registration Request Rejected</h2>"
+        f"<p>Hello {esc_greeting},</p>"
+        f"<p>Your registration request for <strong>{esc_company}</strong> on KnowBase AI was not approved.</p>"
+        f"<p><strong>Reason:</strong><br>{esc_reason}</p>"
+        "<p style=\"color:#6b7280;font-size:12px;\">"
+        "You may submit a new registration request once the issue above is addressed.</p>"
+        "</body></html>"
+    )
+
+    return EmailPayload(
+        to_email=to_email.strip().lower(),
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+        purpose="company_request_rejected",
+    )
+
+
+def send_rejection_email(
+    *,
+    to_email: str,
+    owner_name: str | None,
+    company_name: str,
+    reason: str,
+    backend: EmailBackend | None = None,
+) -> bool:
+    """Send a company registration rejection email, logging failures without sensitive info."""
+    payload = render_rejection_email(
+        to_email=to_email,
+        owner_name=owner_name,
+        company_name=company_name,
+        reason=reason,
+    )
+    transport = backend or get_email_backend()
+    try:
+        transport.send(payload)
+        return True
+    except Exception:
+        logger.exception("Failed to send rejection email (purpose=%s)", payload.purpose)
+        return False
+
+
+def enqueue_rejection_email(
+    background_tasks: BackgroundTasks,
+    *,
+    to_email: str,
+    owner_name: str | None,
+    company_name: str,
+    reason: str,
+    backend: EmailBackend | None = None,
+) -> None:
+    """Schedule rejection notification delivery via FastAPI BackgroundTasks."""
+    background_tasks.add_task(
+        send_rejection_email,
+        to_email=to_email,
+        owner_name=owner_name,
+        company_name=company_name,
+        reason=reason,
+        backend=backend,
+    )

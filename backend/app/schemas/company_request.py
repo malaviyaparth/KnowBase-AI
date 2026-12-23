@@ -1,7 +1,11 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class CompanyRequestReject(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 class RegistrationDocumentSummary(BaseModel):

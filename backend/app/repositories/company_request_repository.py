@@ -95,12 +95,20 @@ class CompanyRequestRepository:
         ).all()
         return list(items), total
 
-    def get_by_id(self, db: Session, request_id: UUID) -> CompanyRegistrationRequest | None:
+    def get_by_id(
+        self,
+        db: Session,
+        request_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> CompanyRegistrationRequest | None:
         stmt = (
             select(CompanyRegistrationRequest)
             .options(selectinload(CompanyRegistrationRequest.documents))
             .where(CompanyRegistrationRequest.id == request_id)
         )
+        if for_update:
+            stmt = stmt.with_for_update()
         return db.scalar(stmt)
 
     def get_document(

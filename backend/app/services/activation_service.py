@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,7 @@ from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.role import Role
 from app.models.user import User
+from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.activation import (
     ActivationCompleteRequest,
@@ -171,23 +172,79 @@ class OwnerActivationHandler:
                 detail="Platform accounts cannot hold organization memberships",
             )
 
+        reg_request: CompanyRegistrationRequest | None = None
+        if token.registration_request_id is not None:
+            reg_request = db.scalar(
+                select(CompanyRegistrationRequest)
+                .where(CompanyRegistrationRequest.id == token.registration_request_id)
+                .with_for_update()
+            )
+            if reg_request is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=token_service.INVALID_TOKEN_MESSAGE,
+                )
+            if reg_request.status != RegistrationStatus.APPROVED.value:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Registration request is not in approved state",
+                )
+
         user = _resolve_or_create_invite_user(db, token, payload, existing_user, user_role_id=None)
 
-        if token.organization_id is not None:
-            _create_membership_if_absent(
-                db,
-                token,
-                user,
-                role_id=token.role_id or RoleEnum.COMPANY_OWNER.value,
+        target_org_id = token.organization_id
+        if target_org_id is None and reg_request is not None:
+            org_repo = OrganizationRepository()
+            existing_org = db.scalar(
+                select(Organization).where(
+                    func.lower(Organization.name) == reg_request.company_name.lower()
+                )
             )
+            if existing_org is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A company with this name is already registered",
+                )
 
-        if token.registration_request_id is not None:
-            reg_request = db.get(CompanyRegistrationRequest, token.registration_request_id)
-            if reg_request is not None:
-                reg_request.status = RegistrationStatus.ACTIVATED.value
-                if reg_request.organization_id is None and token.organization_id is not None:
-                    reg_request.organization_id = token.organization_id
-                db.flush()
+            org = org_repo.create(
+                db,
+                name=reg_request.company_name,
+                code=org_repo.generate_unique_code(db, reg_request.company_name),
+                is_active=True,
+                created_by=user.id,
+            )
+            target_org_id = org.id
+        elif target_org_id is not None:
+            existing_membership = db.scalar(
+                select(Membership).where(
+                    Membership.user_id == user.id,
+                    Membership.organization_id == target_org_id,
+                )
+            )
+            if existing_membership is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="User is already a member of this organization",
+                )
+
+        if target_org_id is not None:
+            db.add(
+                Membership(
+                    user_id=user.id,
+                    organization_id=target_org_id,
+                    role_id=token.role_id or RoleEnum.COMPANY_OWNER.value,
+                    department_id=token.department_id,
+                    is_active=True,
+                    created_by=token.invited_by or user.id,
+                )
+            )
+            db.flush()
+
+        if reg_request is not None:
+            reg_request.status = RegistrationStatus.ACTIVATED.value
+            if target_org_id is not None:
+                reg_request.organization_id = target_org_id
+            db.flush()
 
         return user
 
