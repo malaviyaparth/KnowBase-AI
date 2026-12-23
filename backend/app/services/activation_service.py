@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Protocol
 
 from fastapi import HTTPException, status
@@ -26,6 +27,7 @@ from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.role import Role
 from app.models.user import User
+from app.repositories.membership_repository import MembershipRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.activation import (
@@ -270,11 +272,69 @@ class MemberInviteHandler:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Platform accounts cannot hold organization memberships",
             )
-        if token.role_id not in COMPANY_ROLE_IDS:
+        if token.organization_id is None or token.role_id not in (
+            RoleEnum.MANAGER.value,
+            RoleEnum.HR.value,
+            RoleEnum.EMPLOYEE.value,
+        ):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=token_service.INVALID_TOKEN_MESSAGE)
 
+        org = db.get(Organization, token.organization_id)
+        if org is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+        if not org.is_active:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Organization is inactive")
+
+        if token.role_id == RoleEnum.EMPLOYEE.value and token.department_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Department is required for Employee role",
+            )
+        if token.department_id is not None:
+            ensure_department_accepts_members(db, token.organization_id, token.department_id)
+
+        membership_repo = MembershipRepository()
+        if existing_user is not None:
+            existing_membership = membership_repo.get_by_user_and_org(
+                db,
+                existing_user.id,
+                token.organization_id,
+            )
+            if existing_membership is not None and existing_membership.deleted_at is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="User is already a member of this organization",
+                )
+
         user = _resolve_or_create_invite_user(db, token, payload, existing_user, user_role_id=None)
-        _create_membership_if_absent(db, token, user, role_id=token.role_id)
+
+        existing_membership = membership_repo.get_by_user_and_org(db, user.id, token.organization_id)
+        if existing_membership is not None:
+            if existing_membership.deleted_at is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="User is already a member of this organization",
+                )
+            existing_membership.deleted_at = None
+            existing_membership.is_active = True
+            existing_membership.role_id = token.role_id
+            existing_membership.department_id = token.department_id
+            existing_membership.created_by = token.invited_by
+            existing_membership.updated_at = datetime.now(timezone.utc)
+            db.flush()
+            return user
+
+        db.add(
+            Membership(
+                user_id=user.id,
+                organization_id=token.organization_id,
+                role_id=token.role_id,
+                department_id=token.department_id,
+                is_active=True,
+                created_by=token.invited_by,
+            )
+        )
+        db.flush()
         return user
 
 

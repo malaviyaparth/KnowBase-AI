@@ -33,6 +33,10 @@ def test_fastapi_app_routes_registered():
     assert "/api/departments" in paths
     assert "/api/departments/{id}" in paths
     assert "/api/departments/{id}/status" in paths
+    assert "/api/members" in paths
+    assert "/api/members/invitations" in paths
+    assert "/api/members/{id}" in paths
+    assert "/api/members/{id}/status" in paths
     assert "post" not in openapi_paths["/api/superadmin/admins/"]
 
 

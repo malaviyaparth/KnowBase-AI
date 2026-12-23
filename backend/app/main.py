@@ -13,6 +13,7 @@ from app.api.routes.company_requests import (
     public_router as company_requests_public_router,
 )
 from app.api.routes.departments import router as departments_router
+from app.api.routes.members import router as members_router
 from app.api.routes.superadmin_admins import router as superadmin_admins_router
 
 
@@ -70,4 +71,5 @@ application.include_router(company_requests_public_router)
 application.include_router(company_requests_admin_router)
 application.include_router(admin_organizations_router)
 application.include_router(departments_router)
+application.include_router(members_router)
 application.include_router(superadmin_admins_router)
