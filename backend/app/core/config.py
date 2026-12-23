@@ -22,6 +22,9 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", "") or SMTP_USER or "no-reply@knowbase.local"
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 INVITE_EXPIRE_HOURS = int(os.getenv("INVITE_EXPIRE_HOURS", "48"))
+PASSWORD_RESET_EXPIRE_HOURS = int(os.getenv("PASSWORD_RESET_EXPIRE_HOURS", "1"))
+FORGOT_PASSWORD_RATE_LIMIT_ATTEMPTS = int(os.getenv("FORGOT_PASSWORD_RATE_LIMIT_ATTEMPTS", "3"))
+FORGOT_PASSWORD_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("FORGOT_PASSWORD_RATE_LIMIT_WINDOW_SECONDS", "3600"))
 EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "smtp" if SMTP_HOST else "console").strip().lower()
 
 _raw_upload_dir = os.getenv("REGISTRATION_UPLOAD_DIR", "").strip()

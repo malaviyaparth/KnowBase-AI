@@ -3,15 +3,16 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import redis
-from fastapi import HTTPException, Request, status
+from fastapi import BackgroundTasks, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core import config
 from app.core.config import (
     LOGIN_RATE_LIMIT_ATTEMPTS,
     LOGIN_RATE_LIMIT_WINDOW_SECONDS,
     REDIS_URL,
 )
-from app.core.constants import PLATFORM_ROLE_IDS
+from app.core.constants import PLATFORM_ROLE_IDS, ActionTokenPurpose
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -22,6 +23,10 @@ from app.models.membership import Membership
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.repositories.user_repository import UserRepository
+from app.schemas.activation import ActivationCompleteRequest
+from app.services import token_service
+from app.services.activation_service import PasswordResetHandler
+from app.services.email_service import enqueue_activation_email
 
 logger = logging.getLogger(__name__)
 
@@ -165,3 +170,114 @@ def change_password(db: Session, user: User, current_password: str, new_password
     db.commit()
     db.refresh(user)
     return user
+
+
+FORGOT_PASSWORD_RESPONSE = "If an account with that email exists, a password reset link has been sent"
+
+
+def _enforce_forgot_password_rate_limit(request: Request, normalized_email: str) -> None:
+    client = _redis_client()
+    if client is None:
+        return
+
+    client_ip = request.client.host if request.client else "unknown"
+    keys = (
+        f"forgot_password:ip:{client_ip}",
+        f"forgot_password:email:{normalized_email}",
+    )
+    limit = config.FORGOT_PASSWORD_RATE_LIMIT_ATTEMPTS
+    window = config.FORGOT_PASSWORD_RATE_LIMIT_WINDOW_SECONDS
+
+    try:
+        for key in keys:
+            current = client.get(key)
+            if current and int(current) >= limit:
+                ttl = client.ttl(key)
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many password reset requests",
+                    headers={"Retry-After": str(ttl if ttl and ttl > 0 else window)},
+                )
+
+        for key in keys:
+            count = client.incr(key)
+            if count == 1:
+                client.expire(key, window)
+            if count > limit:
+                ttl = client.ttl(key)
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many password reset requests",
+                    headers={"Retry-After": str(ttl if ttl and ttl > 0 else window)},
+                )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Redis unavailable while checking forgot-password limit: %s", exc.__class__.__name__)
+
+
+def forgot_password(
+    db: Session,
+    email: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> str:
+    normalized_email = email.strip().lower()
+    _enforce_forgot_password_rate_limit(request, normalized_email)
+
+    user = UserRepository().get_by_email(db, normalized_email)
+    if user is not None and user.is_active and user.deleted_at is None:
+        token, raw_token = token_service.create_token(
+            db,
+            purpose=ActionTokenPurpose.PASSWORD_RESET,
+            email=user.email,
+            full_name=user.full_name,
+            user_id=user.id,
+            expire_hours=config.PASSWORD_RESET_EXPIRE_HOURS,
+            commit=True,
+        )
+        enqueue_activation_email(
+            background_tasks,
+            to_email=token.email,
+            purpose=ActionTokenPurpose.PASSWORD_RESET,
+            raw_token=raw_token,
+            full_name=user.full_name,
+            expire_hours=config.PASSWORD_RESET_EXPIRE_HOURS,
+        )
+
+    return FORGOT_PASSWORD_RESPONSE
+
+
+def reset_password(db: Session, raw_token: str, new_password: str) -> User:
+    try:
+        token = token_service.consume_token(db, raw_token)
+        if token.purpose != ActionTokenPurpose.PASSWORD_RESET.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=token_service.INVALID_TOKEN_MESSAGE,
+            )
+
+        user_repo = UserRepository()
+        user = (
+            user_repo.get_by_id(db, token.user_id)
+            if token.user_id is not None
+            else user_repo.get_by_email(db, token.email)
+        )
+        if user is not None and user.email.lower() != token.email.lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=token_service.INVALID_TOKEN_MESSAGE,
+            )
+
+        updated = PasswordResetHandler().handle(
+            db,
+            token,
+            ActivationCompleteRequest(token=raw_token, password=new_password),
+            user,
+        )
+        db.commit()
+        db.refresh(updated)
+        return updated
+    except Exception:
+        db.rollback()
+        raise

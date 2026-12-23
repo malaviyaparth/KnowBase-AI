@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
@@ -7,14 +7,22 @@ from app.models.membership import Membership
 from app.models.user import User
 from app.schemas.auth import (
     ChangePasswordRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     LoginResponse,
     MembershipSummary,
+    ResetPasswordRequest,
     SelectCompanyRequest,
     SelectCompanyResponse,
 )
 from app.schemas.user import UserResponse
-from app.services.auth_service import change_password, login, select_company
+from app.services.auth_service import (
+    change_password,
+    forgot_password,
+    login,
+    reset_password,
+    select_company,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -76,3 +84,23 @@ def change_password_endpoint(
 ):
     change_password(db, current_user, payload.current_password, payload.new_password)
     return {"detail": "Password changed successfully"}
+
+
+@router.post("/forgot-password")
+def forgot_password_endpoint(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    detail = forgot_password(db, str(payload.email), request, background_tasks)
+    return {"detail": detail}
+
+
+@router.post("/reset-password")
+def reset_password_endpoint(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    reset_password(db, payload.token, payload.new_password)
+    return {"detail": "Password reset successfully"}

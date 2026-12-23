@@ -24,6 +24,8 @@ def test_fastapi_app_routes_registered():
     assert "/api/auth/select-company" in paths
     assert "/api/auth/me" in paths
     assert "/api/auth/change-password" in paths
+    assert "/api/auth/forgot-password" in paths
+    assert "/api/auth/reset-password" in paths
     assert "/api/superadmin/admins/" in paths
     assert "/api/superadmin/admins/invitations" in paths
     assert "/api/company-requests" in paths
