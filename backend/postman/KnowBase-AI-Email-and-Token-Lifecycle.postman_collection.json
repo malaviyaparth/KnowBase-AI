@@ -1,0 +1,440 @@
+{
+  "info": {
+    "name": "KnowBase-AI Email, Invitations and Token Lifecycle",
+    "description": "QA collection for implemented email-triggering API workflows and one-time action tokens. Use only on a dedicated non-production environment and with synthetic accounts/organizations. Requests never run migrations or delete users/organizations. Run folders sequentially. Set all environment values first.\n\nEMAIL OBSERVABILITY: The backend has no Postman-facing email preview/delivery endpoint. Email is queued as FastAPI BackgroundTasks. ConsoleEmailBackend stores messages in process memory and logs only purpose/subject; it does NOT print activation/reset tokens or links. Do not expect raw tokens in application logs. For testing, either use the console backend and a locally approved debugger/process inspection to copy the matching message link, or configure a dedicated SMTP capture inbox (MailHog/Mailpit/test provider) and retrieve it there. Never paste production tokens or export environments containing tokens. SMTP send success is not returned by the API and delivery must be independently checked in the test inbox.\n\nTOKEN DESIGN VERIFIED IN SOURCE: secrets.token_urlsafe(32), SHA-256 digest stored in action_tokens, purpose-scoped revocation of prior unused token for same email/purpose/org, expiry, atomic single-use consumption. Generic invalid response is HTTP 400 {detail: 'Invalid or expired link'}. Admin/member resend replaces token; owner activation resend is available only for approved company requests. Password reset has no resend/revoke endpoint.\n\nOWNER PREREQUISITE: set a dedicated PENDING company registration request UUID. Approval creates owner_activation and sends email; resend is only valid while request is approved. Complete activation creates the organization/membership. Do not use real registration records.\n\nLIMITATIONS: Postman cannot create an already-expired token or inspect token_hash/action_tokens directly. Expiry needs an isolated test config with a very short/zero relevant TTL or a controlled DB-level test. API has no test-only token retrieval endpoint, and no API verifies the hash stored in DB. Email delivery failures are logged but the API still returns its normal success response. Password reset requests are generic for unknown accounts. No password-confirmation field is implemented.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Email Service and Delivery",
+      "description": "Email is triggered by invitation/approval/forgot-password requests in other folders. There is no direct email service API. Verify recipient, purpose-specific subject/content and actual delivery in console process memory or a dedicated SMTP capture inbox; HTTP success alone is not proof of delivery. Before execution choose EMAIL_BACKEND=console (default when SMTP_HOST is empty) or EMAIL_BACKEND=smtp. SMTP uses STARTTLS for ports other than 465 and implicit SSL on 465; set SMTP_HOST, SMTP_PORT, SMTP_USER/SMTP_PASSWORD when required, SMTP_FROM, and FRONTEND_URL. Console backend is in-memory only and logs no link/token; inspect it locally through an approved debugger or use a dedicated SMTP sink. Do not enable production token logging. The API does not return the transport result.",
+      "item": []
+    },
+    {
+      "name": "2. Activation Token Validation",
+      "item": [
+        {
+          "name": "Validate current activation/invitation token (200; manually retrieve token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Usable action token validates with HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Validation preview has actual schema fields and never echoes token', () => { pm.expect(d.purpose).to.be.oneOf(['admin_invite', 'owner_activation', 'member_invite', 'password_reset']); pm.expect(d.email).to.be.a('string'); pm.expect(d.account_exists).to.be.a('boolean'); pm.expect(d).to.not.have.property('token'); pm.expect(d).to.not.have.property('token_hash'); }); pm.environment.set('validated_purpose', d.purpose); pm.environment.set('validated_email', d.email);"] } }]
+        },
+        {
+          "name": "Validate invalid token (400 generic)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{invalid_action_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unknown token rejected with HTTP 400', () => pm.response.to.have.status(400)); pm.test('Token failure is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid or expired link'));"] } }]
+        },
+        {
+          "name": "Validate expired token (400; requires expired synthetic token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{expired_action_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Expired token rejected with HTTP 400', () => pm.response.to.have.status(400)); pm.test('Expired response does not reveal token state', () => pm.expect(pm.response.json().detail).to.eql('Invalid or expired link'));"] } }]
+        },
+        {
+          "name": "Validate revoked token (400; populate from a resent/revoked invitation)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{revoked_action_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Revoked token rejected with HTTP 400', () => pm.response.to.have.status(400)); pm.test('Revoked response is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid or expired link'));"] } }]
+        },
+        {
+          "name": "Validate already-used token (400; populate after successful completion)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{used_action_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Used token rejected with HTTP 400', () => pm.response.to.have.status(400)); pm.test('Used response is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid or expired link'));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "3. SuperAdmin Admin Invitations",
+      "item": [
+        {
+          "name": "SuperAdmin login (200; saves token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{superadmin_identifier}}\",\n  \"password\": \"{{superadmin_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('SuperAdmin login succeeds', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Platform role is SuperAdmin', () => pm.expect(d.user.role).to.eql('SuperAdmin')); pm.environment.set('superadmin_token', d.access_token);"] } }]
+        },
+        {
+          "name": "Create Admin invitation (201; triggers email)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('admin_invite_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-admin-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin invitation created', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Response has invitation metadata but no raw token/hash', () => { pm.expect(d.id).to.be.a('string'); pm.expect(d.email).to.eql(pm.environment.get('admin_invite_email')); pm.expect(d.purpose).to.eql('admin_invite'); pm.expect(d.status).to.eql('pending'); pm.expect(d).to.not.have.property('token'); pm.expect(d).to.not.have.property('token_hash'); }); pm.environment.set('admin_invitation_id', d.id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{admin_invite_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/superadmin/admins/invitations" }
+        },
+        {
+          "name": "List Admin invitations (200)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/superadmin/admins/invitations?page=1&page_size=20" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invitation list has pagination response', () => { pm.response.to.have.status(200); const d = pm.response.json(); pm.expect(d.items).to.be.an('array'); pm.expect(d.total).to.be.a('number'); pm.expect(d.page).to.eql(1); });"] } }]
+        },
+        {
+          "name": "Duplicate pending Admin invitation replaces prior token (201)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{admin_invite_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/superadmin/admins/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Repeated pending invite creates a replacement invitation (201)', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Replacement keeps email and purpose', () => { pm.expect(d.email).to.eql(pm.environment.get('admin_invite_email')); pm.expect(d.purpose).to.eql('admin_invite'); }); pm.environment.set('admin_invitation_id', d.id);"] } }]
+        },
+        {
+          "name": "Validate prior Admin token after duplicate invite (400; paste first email token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{old_admin_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Duplicate invitation revokes previous unused Admin token', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Resend Admin invitation (200; latest email contains replacement token)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/superadmin/admins/invitations/{{admin_invitation_id}}/resend" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin resend returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Resend returns replacement invitation metadata only', () => { pm.expect(d.purpose).to.eql('admin_invite'); pm.expect(d.status).to.eql('pending'); pm.expect(d).to.not.have.property('token'); }); pm.environment.set('admin_invitation_id', d.id);"] } }]
+        },
+        {
+          "name": "Validate pre-resend Admin token (400; paste token from immediately before resend)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{admin_token_before_resend}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin resend revokes the previously issued token', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Validate resent Admin token (200; paste latest email token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{admin_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin action token validates', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Purpose, email and role match Admin invitation', () => { pm.expect(d.purpose).to.eql('admin_invite'); pm.expect(d.email).to.eql(pm.environment.get('admin_invite_email')); pm.expect(d.role).to.eql('Admin'); });"] } }]
+        },
+        {
+          "name": "Password-reset endpoint rejects valid Admin activation token (400; token remains usable)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{admin_activation_token}}\",\n  \"new_password\": \"WrongPurposeSynthetic1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/reset-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Activation-purpose token cannot be used as password reset', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Revalidate Admin token after wrong-purpose attempt (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{admin_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Wrong-purpose failure rolls back token consumption', () => pm.response.to.have.status(200)); pm.expect(pm.response.json().purpose).to.eql('admin_invite');"] } }]
+        },
+        {
+          "name": "Complete Admin activation (200; set synthetic username/password)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{admin_activation_token}}\",\n  \"username\": \"{{admin_new_username}}\",\n  \"password\": \"{{admin_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin activation completes', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Activation response identifies new Admin account', () => { pm.expect(d.purpose).to.eql('admin_invite'); pm.expect(d.email).to.eql(pm.environment.get('admin_invite_email')); pm.expect(d.username).to.eql(pm.environment.get('admin_new_username').toLowerCase()); pm.expect(d.user_id).to.be.a('string'); }); pm.environment.set('admin_user_id', d.user_id); pm.environment.set('used_action_token', pm.environment.get('admin_activation_token'));"] } }]
+        },
+        {
+          "name": "Reuse completed Admin token (400)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{admin_activation_token}}\",\n  \"username\": \"second-admin-name\",\n  \"password\": \"SecondSyntheticPass1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Consumed Admin token cannot be reused', () => pm.response.to.have.status(400)); pm.test('Reuse error is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid or expired link'));"] } }]
+        },
+        {
+          "name": "Admin login after activation (200; stores Admin JWT)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{admin_invite_email}}\",\n  \"password\": \"{{admin_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Activated account can log in', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Activation assigns platform Admin role', () => pm.expect(d.user.role).to.eql('Admin')); pm.environment.set('admin_token', d.access_token);"] } }]
+        },
+        {
+          "name": "Admin cannot create Admin invitations (403)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{unauthorized_invite_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/superadmin/admins/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Platform Admin cannot create invitations; SuperAdmin-only route returns 403', () => pm.response.to.have.status(403));"] } }]
+        },
+        {
+          "name": "Admin cannot list Admin invitations (403)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }], "url": "{{base_url}}/api/superadmin/admins/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Platform Admin cannot list invitations; route returns 403', () => pm.response.to.have.status(403));"] } }]
+        },
+        {
+          "name": "Non-SuperAdmin company owner cannot list Admin invitations (403)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }], "url": "{{base_url}}/api/superadmin/admins/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Company account is denied platform invitation list', () => pm.response.to.have.status(403));"] } }]
+        },
+        {
+          "name": "Non-SuperAdmin company owner cannot list Admin invitations (403)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }], "url": "{{base_url}}/api/superadmin/admins/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Company account is denied platform invitation list', () => pm.response.to.have.status(403));"] } }]
+        },
+        {
+          "name": "Missing token cannot create Admin invitation (401)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{unauthorized_invite_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/superadmin/admins/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unauthenticated invitation creation returns 401', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Revoke a disposable Admin invitation (204)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('revoke_admin_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-revoke-admin-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Disposable invitation created for revoke test', () => pm.response.to.have.status(201)); pm.environment.set('revoke_admin_invitation_id', pm.response.json().id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{revoke_admin_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/superadmin/admins/invitations" }
+        },
+        {
+          "name": "Delete/revoke Admin invitation (204)",
+          "request": { "method": "DELETE", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/superadmin/admins/invitations/{{revoke_admin_invitation_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invitation revoked with HTTP 204', () => pm.response.to.have.status(204));"] } }]
+        },
+        {
+          "name": "Validate revoked Admin invitation token (400; paste token from revoke-test email)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{revoked_admin_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Revoked Admin invitation token is rejected', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        }
+      ]
+    },
+    {
+      "name": "4. Company Owner Activation",
+      "description": "Requires a synthetic pending registration request ID. Approval creates the owner_activation token; delivery remains an external check.",
+      "item": [
+        {
+          "name": "Approve pending company request (200; creates owner activation email)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/admin/company-requests/{{company_request_id}}/approve" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Pending request approved', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Approval response identifies approved owner request', () => { pm.expect(d.id).to.eql(pm.environment.get('company_request_id')); pm.expect(d.status).to.eql('approved'); pm.expect(d.email).to.be.a('string'); }); pm.environment.set('owner_email', d.email);"] } }]
+        },
+        {
+          "name": "Approve same owner request twice (409 duplicate activation prevention)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/admin/company-requests/{{company_request_id}}/approve" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Already-approved request cannot be approved again', () => pm.response.to.have.status(409));"] } }]
+        },
+        {
+          "name": "Approval blocked when owner email belongs to platform account (409; dedicated pending request)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/admin/company-requests/{{platform_email_company_request_id}}/approve" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Company approval rejects a platform account email with HTTP 409', () => pm.response.to.have.status(409)); pm.test('Conflict reports platform account restriction', () => pm.expect(pm.response.json().detail).to.eql('Email belongs to a platform account'));"] } }]
+        },
+        {
+          "name": "Resend owner activation (200; invalidates earlier unused token)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/admin/company-requests/{{company_request_id}}/resend-activation" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Approved owner activation can be resent', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Request remains approved and recipient is preserved', () => { pm.expect(d.status).to.eql('approved'); pm.expect(d.email).to.eql(pm.environment.get('owner_email')); });"] } }]
+        },
+        {
+          "name": "Validate prior owner token after resend (400; paste old token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{old_owner_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Previous owner activation token is revoked by resend', () => pm.response.to.have.status(400)); pm.test('Revoked token response is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid or expired link'));"] } }]
+        },
+        {
+          "name": "Validate latest owner activation token (200; manually retrieve from latest email)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{owner_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Owner token validates', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Owner activation token metadata is correct', () => { pm.expect(d.purpose).to.eql('owner_activation'); pm.expect(d.email).to.eql(pm.environment.get('owner_email')); pm.expect(d.role).to.eql('CompanyOwner'); pm.expect(d.company).to.be.a('string'); });"] } }]
+        },
+        {
+          "name": "Complete Company Owner activation (200; creates global user and owner membership)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{owner_activation_token}}\",\n  \"username\": \"{{owner_new_username}}\",\n  \"password\": \"{{owner_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Company Owner activation completes', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Correct owner account is activated', () => { pm.expect(d.purpose).to.eql('owner_activation'); pm.expect(d.email).to.eql(pm.environment.get('owner_email')); pm.expect(d.user_id).to.be.a('string'); }); pm.environment.set('company_owner_user_id', d.user_id); pm.environment.set('used_owner_activation_token', pm.environment.get('owner_activation_token'));"] } }]
+        },
+        {
+          "name": "Reuse owner activation token (400)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{owner_activation_token}}\",\n  \"password\": \"{{owner_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Consumed owner token cannot be reused', () => pm.response.to.have.status(400)); pm.test('Reuse failure is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid or expired link'));"] } }]
+        },
+        {
+          "name": "Resend owner activation after activation is blocked (409)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }], "url": "{{base_url}}/api/admin/company-requests/{{company_request_id}}/resend-activation" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Owner activation resend is blocked after request becomes activated', () => pm.response.to.have.status(409));"] } }]
+        },
+        {
+          "name": "Owner login after activation (200; verifies CompanyOwner membership)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{owner_email}}\",\n  \"password\": \"{{owner_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Activated Company Owner can log in', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Login includes CompanyOwner membership', () => pm.expect(d.memberships.some(m => m.role === 'CompanyOwner')).to.eql(true)); pm.environment.set('company_owner_token', d.access_token); pm.environment.set('company_organization_id', d.memberships.find(m => m.role === 'CompanyOwner').organization_id);"] } }]
+        },
+        {
+          "name": "Create dedicated department for Employee invite tests (201)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('company_department_name', 'Postman QA ' + Date.now());"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Company Owner can create test department', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Created department belongs to owner organization', () => { pm.expect(d.id).to.be.a('string'); pm.expect(d.organization_id).to.eql(pm.environment.get('company_organization_id')); pm.expect(d.name).to.eql(pm.environment.get('company_department_name')); }); pm.environment.set('company_department_id', d.id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"{{company_department_name}}\",\n  \"description\": \"Disposable Postman QA department\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/departments" }
+        }
+      ]
+    },
+    {
+      "name": "5. Member Invitations",
+      "description": "Requires an active CompanyOwner token and organization ID; Employee invitation additionally needs an active department UUID in that same organization. Emails are sent in background tasks.",
+      "item": [
+        {
+          "name": "Invite Manager (201; email trigger)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('manager_invite_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-manager-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Manager invite created', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Manager invitation response is scoped and token-free', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.role).to.eql('Manager'); pm.expect(d.organization_id).to.eql(pm.environment.get('company_organization_id')); pm.expect(d.email).to.eql(pm.environment.get('manager_invite_email')); pm.expect(d).to.not.have.property('token_hash'); }); pm.environment.set('manager_invitation_id', d.id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{manager_invite_email}}\",\n  \"full_name\": \"Postman Test Manager\",\n  \"role\": \"Manager\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Repeat same pending Manager invitation (201; replaces prior token)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{manager_invite_email}}\",\n  \"full_name\": \"Postman Test Manager\",\n  \"role\": \"Manager\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Duplicate pending member invite creates replacement metadata (201)', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Same recipient and purpose retained', () => { pm.expect(d.email).to.eql(pm.environment.get('manager_invite_email')); pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.role).to.eql('Manager'); }); pm.environment.set('manager_invitation_id', d.id);"] } }]
+        },
+        {
+          "name": "Validate pre-duplicate Manager token (400; paste first email token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{old_member_invitation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Repeated invite invalidates earlier Manager token', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Invite HR (201; email trigger)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('hr_invite_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-hr-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('HR invite created', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('HR invitation is organization-scoped', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.role).to.eql('HR'); pm.expect(d.organization_id).to.eql(pm.environment.get('company_organization_id')); }); pm.environment.set('hr_invitation_id', d.id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{hr_invite_email}}\",\n  \"full_name\": \"Postman Test HR\",\n  \"role\": \"HR\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Invite Employee with department (201; email trigger)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('employee_invite_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-employee-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee invite created', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Employee role, department and organization are correct', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.role).to.eql('Employee'); pm.expect(d.department_id).to.eql(pm.environment.get('company_department_id')); pm.expect(d.organization_id).to.eql(pm.environment.get('company_organization_id')); }); pm.environment.set('employee_invitation_id', d.id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{employee_invite_email}}\",\n  \"full_name\": \"Postman Test Employee\",\n  \"role\": \"Employee\",\n  \"department_id\": \"{{company_department_id}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Existing member in target organization cannot be invited again (409)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{existing_company_member_email}}\",\n  \"full_name\": \"Existing Test Member\",\n  \"role\": \"HR\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Existing active membership prevents duplicate invitation', () => pm.response.to.have.status(409)); pm.expect(pm.response.json().detail).to.eql('User is already a member of this organization');"] } }]
+        },
+        {
+          "name": "Employee without department rejected (422)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('employee_missing_dept_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-missing-dept-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee invitation without department is rejected', () => pm.response.to.have.status(422)); pm.test('Error states department requirement', () => pm.expect(pm.response.json().detail).to.eql('Department is required for Employee role'));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{employee_missing_dept_email}}\",\n  \"full_name\": \"Employee Missing Department\",\n  \"role\": \"Employee\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Invalid member role rejected (422)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('invalid_member_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-bad-role-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid company role rejected', () => pm.response.to.have.status(422));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{invalid_member_email}}\",\n  \"full_name\": \"Invalid Role\",\n  \"role\": \"SuperAdmin\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Resend Manager invite (200; replaces old token)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }], "url": "{{base_url}}/api/members/invitations/{{manager_invitation_id}}/resend" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Manager invitation resend succeeds', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Resent invitation preserves role/org and returns a new id', () => { pm.expect(d.role).to.eql('Manager'); pm.expect(d.organization_id).to.eql(pm.environment.get('company_organization_id')); pm.expect(d.id).to.be.a('string'); }); pm.environment.set('manager_invitation_id', d.id);"] } }]
+        },
+        {
+          "name": "Validate pre-resend Manager token (400; paste token from immediately before resend)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{manager_token_before_resend}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Previous invitation token is invalidated after resend', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Validate and activate Manager invite (token manual; new account)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{manager_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Manager invite token validates', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Invitation preview matches Manager', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.role).to.eql('Manager'); pm.expect(d.email).to.eql(pm.environment.get('manager_invite_email')); });"] } }]
+        },
+        {
+          "name": "Complete Manager member activation (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{manager_activation_token}}\",\n  \"username\": \"{{manager_username}}\",\n  \"password\": \"{{member_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Manager invite completion succeeds', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Response confirms invitation and created identity', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.email).to.eql(pm.environment.get('manager_invite_email')); pm.expect(d.user_id).to.be.a('string'); }); pm.environment.set('manager_user_id', d.user_id); pm.environment.set('used_action_token', pm.environment.get('manager_activation_token'));"] } }]
+        },
+        {
+          "name": "Validate HR invitation token (200; manually retrieve from HR email)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{hr_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('HR invitation token validates', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('HR purpose and recipient are correct', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.role).to.eql('HR'); pm.expect(d.email).to.eql(pm.environment.get('hr_invite_email')); });"] } }]
+        },
+        {
+          "name": "Complete HR member activation (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{hr_activation_token}}\",\n  \"username\": \"{{hr_username}}\",\n  \"password\": \"{{member_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('HR invitation activation succeeds', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('HR account identity is returned', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.email).to.eql(pm.environment.get('hr_invite_email')); pm.expect(d.user_id).to.be.a('string'); }); pm.environment.set('hr_user_id', d.user_id);"] } }]
+        },
+        {
+          "name": "Validate Employee invitation token (200; manually retrieve from Employee email)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{employee_activation_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee invitation token validates', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Employee token preview contains Employee role and recipient', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.role).to.eql('Employee'); pm.expect(d.email).to.eql(pm.environment.get('employee_invite_email')); });"] } }]
+        },
+        {
+          "name": "Complete Employee member activation (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{employee_activation_token}}\",\n  \"username\": \"{{employee_username}}\",\n  \"password\": \"{{member_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee invitation activation succeeds', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Employee account identity is returned', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.email).to.eql(pm.environment.get('employee_invite_email')); pm.expect(d.user_id).to.be.a('string'); }); pm.environment.set('employee_user_id', d.user_id);"] } }]
+        },
+        {
+          "name": "Manager login confirms role assignment (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{manager_invite_email}}\",\n  \"password\": \"{{member_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Activated Manager can log in', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Login membership has Manager role in target organization', () => pm.expect(d.memberships.some(m => m.organization_id === pm.environment.get('company_organization_id') && m.role === 'Manager')).to.eql(true)); pm.environment.set('manager_token', d.access_token);"] } }]
+        },
+        {
+          "name": "HR login confirms role assignment (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{hr_invite_email}}\",\n  \"password\": \"{{member_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Activated HR can log in', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Login membership has HR role in target organization', () => pm.expect(d.memberships.some(m => m.organization_id === pm.environment.get('company_organization_id') && m.role === 'HR')).to.eql(true)); pm.environment.set('hr_token', d.access_token);"] } }]
+        },
+        {
+          "name": "Employee login confirms role and department (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{employee_invite_email}}\",\n  \"password\": \"{{member_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Activated Employee can log in', () => pm.response.to.have.status(200)); const d = pm.response.json(); const m = d.memberships.find(x => x.organization_id === pm.environment.get('company_organization_id')); pm.test('Employee role is attached to the expected department', () => { pm.expect(m.role).to.eql('Employee'); pm.expect(m.department_id).to.eql(pm.environment.get('company_department_id')); }); pm.environment.set('employee_token', d.access_token);"] } }]
+        },
+        {
+          "name": "Revoke a disposable Employee invitation (204)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('revoke_member_email', (pm.environment.get('unique_email_prefix') || 'postman-qa') + '-revoke-member-' + Date.now() + '@example.test');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Disposable Employee invitation created', () => pm.response.to.have.status(201)); pm.environment.set('revoke_member_invitation_id', pm.response.json().id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{revoke_member_email}}\",\n  \"full_name\": \"Revoke Member\",\n  \"role\": \"Employee\",\n  \"department_id\": \"{{company_department_id}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Revoke member invitation (204)",
+          "request": { "method": "DELETE", "header": [{ "key": "Authorization", "value": "Bearer {{company_owner_token}}" }], "url": "{{base_url}}/api/members/invitations/{{revoke_member_invitation_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Member invitation revoked with HTTP 204', () => pm.response.to.have.status(204));"] } }]
+        },
+        {
+          "name": "Validate revoked member token (400; paste its email token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{revoked_member_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Revoked member invite token is unusable', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Employee and HR invitation activation requests",
+          "description": "Repeat Validate current activation/invitation token and Complete activation requests using employee_activation_token or hr_activation_token, respectively. For new accounts, include unique username and member_new_password; for an existing company user, omit username and supply their current password. The API reuses an existing global identity only after password verification. A same-organization existing membership conflicts. Platform accounts cannot accept company invitations."
+        },
+        {
+          "name": "Unauthenticated member invitation creation (401)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"unauthorized@example.test\",\n  \"full_name\": \"Unauthorized\",\n  \"role\": \"HR\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unauthenticated member invitation returns 401', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Platform Admin cannot invite company members (403)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{unauthorized_invite_email}}\",\n  \"full_name\": \"Platform Admin Rejected\",\n  \"role\": \"HR\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Platform Admin cannot use company member invitation endpoint', () => pm.response.to.have.status(403));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "6. Forgot Password and Password Reset",
+      "item": [
+        {
+          "name": "Forgot password for existing user (200 generic; sends email if eligible)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{reset_user_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/forgot-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Existing-user reset request returns HTTP 200', () => pm.response.to.have.status(200)); pm.test('Response is generic and does not expose reset token', () => { pm.expect(pm.response.json().detail).to.eql('If an account with that email exists, a password reset link has been sent'); pm.expect(pm.response.text).to.not.include('token='); });"] } }]
+        },
+        {
+          "name": "Login reset account before reset (200; save access JWT for invalidation assertion)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{reset_user_email}}\",\n  \"password\": \"{{reset_old_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Reset target can log in before reset', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.environment.set('reset_user_token_before_reset', d.access_token);"] } }]
+        },
+        {
+          "name": "Forgot password for unknown address (same generic 200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"unknown-{{unique_email_prefix}}@example.test\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/forgot-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unknown-email reset request returns same HTTP 200', () => pm.response.to.have.status(200)); pm.test('Response does not disclose whether account exists', () => pm.expect(pm.response.json().detail).to.eql('If an account with that email exists, a password reset link has been sent'));"] } }]
+        },
+        {
+          "name": "Request reset again for same account (200; revokes prior unused reset token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{reset_user_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/forgot-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Repeated reset request remains generic HTTP 200', () => pm.response.to.have.status(200)); pm.expect(pm.response.json().detail).to.eql('If an account with that email exists, a password reset link has been sent');"] } }]
+        },
+        {
+          "name": "Validate prior reset token after reset re-request (400; paste token from first reset email)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{old_reset_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Repeated reset request revoked the previous reset token', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Invalid reset email format (422)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"not-an-email\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/forgot-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Malformed email is rejected with HTTP 422', () => pm.response.to.have.status(422));"] } }]
+        },
+        {
+          "name": "Invalid reset token (400 generic)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{invalid_action_token}}\",\n  \"new_password\": \"ResetSyntheticPass2!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/reset-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unknown reset token rejected', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Activation token cannot be used on reset-password endpoint (400; rollback keeps token usable)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{admin_activation_token}}\",\n  \"new_password\": \"ResetSyntheticPass2!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/reset-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Non-reset token is rejected by password-reset workflow', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Reset password with weak password (422; valid reset token required)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{reset_token}}\",\n  \"new_password\": \"weak\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/reset-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Weak password rejected with HTTP 422', () => pm.response.to.have.status(422)); pm.test('Password policy detail provided', () => pm.expect(pm.response.json().detail).to.be.a('string'));"] } }]
+        },
+        {
+          "name": "Reset password using emailed one-time token (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{reset_token}}\",\n  \"new_password\": \"{{reset_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/reset-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Valid password reset succeeds', () => pm.response.to.have.status(200)); pm.test('Response confirms password reset', () => pm.expect(pm.response.json().detail).to.eql('Password reset successfully')); pm.environment.set('used_reset_token', pm.environment.get('reset_token'));"] } }]
+        },
+        {
+          "name": "Reuse reset token (400)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{reset_token}}\",\n  \"new_password\": \"ResetSyntheticPass3!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/reset-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Consumed reset token cannot be reused', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Old password rejected after reset (401)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{reset_user_email}}\",\n  \"password\": \"{{reset_old_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Old password no longer authenticates', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "New password works after reset (200)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{reset_user_email}}\",\n  \"password\": \"{{reset_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('New password authenticates after reset', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.environment.set('reset_user_token_after_reset', d.access_token);"] } }]
+        },
+        {
+          "name": "Existing JWT invalidated by password reset (401; save pre-reset token first)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{reset_user_token_before_reset}}" }], "url": "{{base_url}}/api/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Existing access token invalidated after reset increments token version', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Forgot password rate limit (run four times with same email/IP; Redis required)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{reset_rate_limit_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/forgot-password" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Forgot-password rate limit responds with 200 before threshold or 429 after threshold', () => pm.expect([200, 429]).to.include(pm.response.code)); if (pm.response.code === 429) { pm.test('Rate limit has Retry-After header', () => pm.expect(pm.response.headers.get('Retry-After')).to.exist); pm.test('Rate-limit detail is expected', () => pm.expect(pm.response.json().detail).to.eql('Too many password reset requests')); }"] } }]
+        }
+      ]
+    },
+    {
+      "name": "7. Token Security and Negative Testing",
+      "item": [
+        {
+          "name": "Complete with invalid token (400 generic)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{invalid_action_token}}\",\n  \"username\": \"synthetic-user\",\n  \"password\": \"SyntheticPass1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid action token cannot complete any workflow', () => pm.response.to.have.status(400)); pm.expect(pm.response.json().detail).to.eql('Invalid or expired link');"] } }]
+        },
+        {
+          "name": "Invalid activation request schema (422)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Missing token field rejected by schema validation', () => pm.response.to.have.status(422));"] } }]
+        }
+      ]
+    }
+  ]
+}

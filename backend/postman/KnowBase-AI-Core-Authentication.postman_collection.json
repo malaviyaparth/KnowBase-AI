@@ -1,0 +1,277 @@
+{
+  "info": {
+    "name": "KnowBase-AI Core Authentication and Multi-Tenant Identity",
+    "description": "Core auth and multi-tenant identity QA for a dedicated non-production environment only. No request runs migrations or deletes data. Run User Login first, then folders in order. Configure credentials and known test IDs in the companion example environment. The existing-user-to-second-organization flow creates an invitation and requires retrieving its raw token from the test email/console backend before continuing. State-changing requests are explicitly named.\n\nCoverage notes: API tests exercise login, token checks, company selection, invitation/activation-based membership creation, membership conflicts, role checks, and tenant-scoped reads. Postman cannot prove PostgreSQL DDL constraints. Validate unique lower(email)/lower(username), memberships(user_id, organization_id), company-role check, employee department requirement, composite organization/department FK, and the partial one-CompanyOwner-per-organization index with isolated PostgreSQL migration/integration tests. The API has no direct membership CRUD endpoint; memberships are created by invitation/activation workflows.\n\nNever point this collection at production. Use test accounts, an email sink or console backend, and disposable test organizations. Do not put real secrets in an exported collection/environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "1. User Login",
+      "item": [
+        {
+          "name": "Login with username (200; saves user and memberships)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{user_identifier}}\",\n  \"password\": \"{{user_password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{base_url}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Login returns HTTP 200', () => pm.response.to.have.status(200));",
+            "const d = pm.response.json();",
+            "pm.test('Login response has token, expiry, user and memberships', () => { pm.expect(d.access_token).to.be.a('string').and.not.empty; pm.expect(d.token_type).to.eql('bearer'); pm.expect(d.expires_in).to.be.a('number').and.greaterThan(0); pm.expect(d.user.id).to.be.a('string'); pm.expect(d.user.username).to.be.a('string'); pm.expect(d.user.email).to.be.a('string'); pm.expect(d).to.have.property('memberships').that.is.an('array'); pm.expect(d.user).to.not.have.property('password_hash'); });",
+            "const payloadPart = d.access_token.split('.')[1]; const claims = JSON.parse(atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - payloadPart.length % 4) % 4))); pm.test('JWT sub/ver and auto-selection claim match membership count', () => { pm.expect(claims.sub).to.eql(d.user.id); pm.expect(claims.ver).to.be.a('number'); if (d.memberships.length === 1) pm.expect(claims.org).to.eql(d.memberships[0].organization_id); if (d.memberships.length > 1) pm.expect(claims.org).to.be.undefined; });",
+            "pm.environment.set('user_token', d.access_token); pm.environment.set('user_id', d.user.id);",
+            "if (d.memberships.length > 0) { pm.environment.set('organization_id', d.memberships[0].organization_id); }",
+            "if (d.memberships.length > 1) { pm.environment.set('second_organization_id', d.memberships[1].organization_id); pm.environment.set('preselection_token', d.access_token); } else { pm.environment.unset('second_organization_id'); pm.environment.unset('preselection_token'); }",
+            "pm.environment.set('login_membership_count', String(d.memberships.length));"
+          ] } }]
+        },
+        {
+          "name": "Login with email (200)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{user_email}}\",\n  \"password\": \"{{user_password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{base_url}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Email login returns HTTP 200', () => pm.response.to.have.status(200));",
+            "const d = pm.response.json(); pm.test('Email login returns identity and memberships', () => { pm.expect(d.access_token).to.be.a('string').and.not.empty; pm.expect(d.user.email.toLowerCase()).to.eql(String(pm.environment.get('user_email')).toLowerCase()); pm.expect(d.memberships).to.be.an('array'); });",
+            "pm.environment.set('user_token', d.access_token); pm.environment.set('user_id', d.user.id); if (d.memberships.length > 0) pm.environment.set('organization_id', d.memberships[0].organization_id); if (d.memberships.length > 1) { pm.environment.set('second_organization_id', d.memberships[1].organization_id); pm.environment.set('preselection_token', d.access_token); }"
+          ] } }]
+        },
+        {
+          "name": "Case-insensitive email login (200)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('email_case_variant', String(pm.environment.get('user_email') || '').toUpperCase());"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Uppercase email login succeeds', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Case-insensitive email resolves the same user', () => pm.expect(d.user.id).to.eql(pm.environment.get('user_id'))); pm.environment.set('user_token', d.access_token);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{email_case_variant}}\",\n  \"password\": \"{{user_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" }
+        },
+        {
+          "name": "Case-insensitive login (200; uppercases configured identifier)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('case_variant_identifier', String(pm.environment.get('user_identifier') || '').toUpperCase());"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Case-insensitive login returns HTTP 200', () => pm.response.to.have.status(200));",
+            "const d = pm.response.json(); pm.test('Case-insensitive login resolves the same global user', () => { pm.expect(d.user.id).to.eql(pm.environment.get('user_id')); pm.expect(d.access_token).to.be.a('string').and.not.empty; });",
+            "pm.environment.set('user_token', d.access_token); if (d.memberships.length > 1) pm.environment.set('preselection_token', d.access_token);"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{case_variant_identifier}}\",\n  \"password\": \"{{user_password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Invalid credentials (401 generic)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{user_identifier}}\",\n  \"password\": \"DefinitelyWrong1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Wrong password is rejected with HTTP 401', () => pm.response.to.have.status(401)); pm.test('Login error is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid credentials'));"] } }]
+        },
+        {
+          "name": "Missing login fields (422)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Missing identifier and password are rejected with HTTP 422', () => pm.response.to.have.status(422)); pm.test('Validation response contains detail', () => pm.expect(pm.response.json().detail).to.exist);"] } }]
+        },
+        {
+          "name": "Inactive account login (401; requires pre-provisioned inactive test account)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{inactive_user_identifier}}\",\n  \"password\": \"{{inactive_user_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Inactive account is rejected with HTTP 401', () => pm.response.to.have.status(401)); pm.test('No account-state disclosure', () => pm.expect(pm.response.json().detail).to.eql('Invalid credentials'));"] } }]
+        },
+        {
+          "name": "Deleted account login (401; requires pre-provisioned soft-deleted test account)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{deleted_user_identifier}}\",\n  \"password\": \"{{deleted_user_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Soft-deleted account is rejected with HTTP 401', () => pm.response.to.have.status(401)); pm.test('No account-state disclosure', () => pm.expect(pm.response.json().detail).to.eql('Invalid credentials'));"] } }]
+        },
+        {
+          "name": "Login as target company owner (200; stores invitation target organization)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{target_owner_identifier}}\",\n  \"password\": \"{{target_owner_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Company owner login returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('At least one membership is returned', () => pm.expect(d.memberships).to.be.an('array').that.is.not.empty); pm.environment.set('target_owner_token', d.access_token); const ownerMembership = d.memberships.find(m => m.role === 'CompanyOwner') || d.memberships[0]; pm.environment.set('invite_target_organization_id', ownerMembership.organization_id); pm.environment.set('target_owner_membership_role', ownerMembership.role);"] } }]
+        },
+        {
+          "name": "Login as platform account (200; stores SuperAdmin token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{platform_identifier}}\",\n  \"password\": \"{{platform_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Platform login returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Account has platform role and no company memberships', () => { pm.expect(d.user.role).to.eql('SuperAdmin'); pm.expect(d.memberships).to.be.an('array').that.is.empty; }); pm.environment.set('platform_token', d.access_token); pm.environment.set('superadmin_token', d.access_token); pm.environment.set('platform_email', d.user.email);"] } }]
+        },
+        {
+          "name": "Login as employee (200; stores employee token for permission checks)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{employee_identifier}}\",\n  \"password\": \"{{employee_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee account login returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Employee account response has identity and membership list', () => { pm.expect(d.user.id).to.be.a('string'); pm.expect(d.memberships).to.be.an('array').that.is.not.empty; }); pm.environment.set('employee_token', d.access_token); pm.environment.set('employee_id', d.user.id);"] } }]
+        }
+      ]
+    },
+    {
+      "name": "2. JWT Authentication",
+      "item": [
+        {
+          "name": "Missing bearer token on protected endpoint (401)",
+          "request": { "method": "GET", "url": "{{base_url}}/api/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Missing bearer token is rejected with HTTP 401', () => pm.response.to.have.status(401)); pm.test('Authentication error is generic', () => pm.expect(pm.response.json().detail).to.eql('Invalid credentials'));"] } }]
+        },
+        {
+          "name": "Malformed bearer JWT (401)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer not.a.valid.jwt" }], "url": "{{base_url}}/api/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Malformed JWT is rejected with HTTP 401', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Multi-company user without selected organization (403; requires 2+ active memberships)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{preselection_token}}" }], "url": "{{base_url}}/api/departments" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Tenant endpoint denies an unselected multi-company identity with HTTP 403', () => pm.response.to.have.status(403)); pm.test('Response identifies required organization selection', () => pm.expect(pm.response.json().detail).to.eql('Organization selection required'));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "3. Current User and Profile",
+      "item": [
+        {
+          "name": "Get current user (200; verifies safe profile fields)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }], "url": "{{base_url}}/api/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Current-user endpoint returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Profile contains required identity fields and no password hash', () => { pm.expect(d.id).to.eql(pm.environment.get('user_id')); pm.expect(d.username).to.be.a('string'); pm.expect(d.email).to.be.a('string'); pm.expect(d.full_name).to.be.a('string'); pm.expect(d).to.not.have.property('password_hash'); });"] } }]
+        },
+        {
+          "name": "Change password (200; mutates dedicated user and increments token version)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('pre_password_change_token', pm.environment.get('user_token') || '');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Password change succeeds', () => pm.response.to.have.status(200)); pm.test('Success detail is returned', () => pm.expect(pm.response.json().detail).to.eql('Password changed successfully'));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"current_password\": \"{{user_password}}\",\n  \"new_password\": \"{{user_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/change-password" }
+        },
+        {
+          "name": "Old token rejected after password change (401)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{pre_password_change_token}}" }], "url": "{{base_url}}/api/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Prior token is invalidated by token-version increment', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Login with new password after change (200; refreshes token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{user_identifier}}\",\n  \"password\": \"{{user_new_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Changed password permits login', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.environment.set('user_token', d.access_token); pm.environment.set('user_password', pm.environment.get('user_new_password')); pm.test('New token retains the same global identity', () => pm.expect(d.user.id).to.eql(pm.environment.get('user_id')));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "4. Company Selection",
+      "item": [
+        {
+          "name": "Select an active organization membership (200; selects second membership when available)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["const selected = pm.environment.get('second_organization_id') || pm.environment.get('organization_id'); if (selected) pm.environment.set('selection_target_id', selected);"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Company selection returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Selection response includes bearer token and membership summary', () => { pm.expect(d.access_token).to.be.a('string').and.not.empty; pm.expect(d.token_type).to.eql('bearer'); pm.expect(d.expires_in).to.be.a('number').and.greaterThan(0); pm.expect(d.membership.organization_id).to.eql(pm.environment.get('selection_target_id')); pm.expect(d.membership.name).to.be.a('string'); pm.expect(d.membership.role).to.be.a('string'); }); pm.environment.set('selected_org_token', d.access_token); pm.environment.set('selected_organization_id', d.membership.organization_id);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"organization_id\": \"{{selection_target_id}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/select-company" }
+        },
+        {
+          "name": "Select organization with no active membership (403)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"organization_id\": \"{{unmatched_organization_id}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/select-company" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('A valid UUID with no active membership is rejected with HTTP 403', () => pm.response.to.have.status(403)); pm.test('Access is denied without leaking membership details', () => pm.expect(pm.response.json().detail).to.eql('You do not have access to this organization'));"] } }]
+        },
+        {
+          "name": "Malformed organization UUID (422)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{user_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"organization_id\": \"not-a-uuid\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/select-company" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Malformed organization ID is rejected with HTTP 422', () => pm.response.to.have.status(422));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "5. Multi-Company Membership",
+      "item": [
+        {
+          "name": "Duplicate global email rejected by Admin invitation API (409; case-insensitive)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{duplicate_email_case_variant}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/superadmin/admins/invitations" },
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('duplicate_email_case_variant', String(pm.environment.get('user_email') || '').toUpperCase());"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Existing global email cannot be invited as a new platform Admin (HTTP 409)', () => pm.response.to.have.status(409)); pm.test('Conflict is based on existing account', () => pm.expect(pm.response.json().detail).to.eql('Email already belongs to an existing account'));"] } }]
+        },
+        {
+          "name": "Platform account cannot join an organization (409)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{platform_email}}\",\n  \"full_name\": \"Postman Platform Account\",\n  \"role\": \"HR\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Platform accounts are rejected from company membership invitations (HTTP 409)', () => pm.response.to.have.status(409)); pm.test('Conflict explains role separation', () => pm.expect(pm.response.json().detail).to.eql('Platform accounts cannot hold organization memberships'));"] } }]
+        },
+        {
+          "name": "Create disposable Admin invitation for username conflict test (201)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('username_conflict_email', (pm.environment.get('invite_email_prefix') || 'postman-qa') + '-username-conflict-' + Date.now() + '@example.com');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unique test email receives an Admin invitation (HTTP 201)', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Invitation is for the generated test email', () => pm.expect(d.email).to.eql(pm.environment.get('username_conflict_email')));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superadmin_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{username_conflict_email}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/superadmin/admins/invitations" }
+        },
+        {
+          "name": "Reject invite activation using an existing global username (409; paste invitation token)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{username_conflict_invitation_token}}\",\n  \"username\": \"{{username_case_variant}}\",\n  \"password\": \"UsernameConflictTest1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('username_case_variant', String(pm.environment.get('user_username') || '').toUpperCase());"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Existing global username cannot be registered a second time (HTTP 409)', () => pm.response.to.have.status(409)); pm.test('Username conflict is reported', () => pm.expect(pm.response.json().detail).to.eql('Username already exists'));"] } }]
+        },
+        {
+          "name": "Invite an existing global user to another organization (201; creates invitation)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"full_name\": \"Postman Multi-Company Test\",\n  \"role\": \"HR\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Cross-organization invitation for an existing user returns HTTP 201', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Invitation response has expected membership context', () => { pm.expect(d.id).to.be.a('string'); pm.expect(d.email.toLowerCase()).to.eql(String(pm.environment.get('user_email')).toLowerCase()); pm.expect(d.role).to.eql('HR'); pm.expect(d.organization_id).to.eql(pm.environment.get('invite_target_organization_id')); pm.expect(d.status).to.eql('pending'); }); pm.environment.set('member_invitation_id', d.id); pm.environment.set('member_invitation_email', d.email);"] } }]
+        },
+        {
+          "name": "Validate member invitation (200; paste raw email/console token first)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{member_invite_token}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/validate" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invitation validation returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Token preview identifies member invite without exposing the token', () => { pm.expect(d.purpose).to.eql('member_invite'); pm.expect(d.account_exists).to.eql(true); pm.expect(d.email.toLowerCase()).to.eql(String(pm.environment.get('user_email')).toLowerCase()); pm.expect(d.role).to.eql('HR'); });"] } }]
+        },
+        {
+          "name": "Complete invite for existing user (200; preserves global user ID)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{member_invite_token}}\",\n  \"password\": \"{{user_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/activation/complete" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Existing-user invitation completion returns HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Global identity is reused, not duplicated', () => { pm.expect(d.user_id).to.eql(pm.environment.get('user_id')); pm.expect(d.email.toLowerCase()).to.eql(String(pm.environment.get('user_email')).toLowerCase()); pm.expect(d.purpose).to.eql('member_invite'); }); pm.environment.set('joined_user_id', d.user_id);"] } }]
+        },
+        {
+          "name": "Login after join (200; verifies same user has multiple memberships)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{user_email}}\",\n  \"password\": \"{{user_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Joined user can log in with HTTP 200', () => pm.response.to.have.status(200)); const d = pm.response.json(); pm.test('Same global identity has memberships in both organizations', () => { pm.expect(d.user.id).to.eql(pm.environment.get('user_id')); pm.expect(d.memberships.length).to.be.at.least(2); pm.expect(d.memberships.some(m => m.organization_id === pm.environment.get('invite_target_organization_id'))).to.eql(true); }); pm.environment.set('user_token', d.access_token); pm.environment.set('preselection_token', d.access_token); pm.environment.set('second_organization_id', d.memberships.find(m => m.organization_id === pm.environment.get('invite_target_organization_id')).organization_id); pm.environment.set('login_membership_count', String(d.memberships.length));"] } }]
+        },
+        {
+          "name": "Duplicate membership invite conflict (409; existing user already belongs to target org)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"full_name\": \"Postman Duplicate Membership\",\n  \"role\": \"HR\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Duplicate active membership invitation is rejected with HTTP 409', () => pm.response.to.have.status(409));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "6. Role and Permission Validation",
+      "item": [
+        {
+          "name": "Valid Manager role invitation (201; creates test invitation)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["const stamp = Date.now(); const prefix = pm.environment.get('invite_email_prefix') || 'postman-qa'; pm.environment.set('role_test_email', prefix + '-manager-' + stamp + '@example.com');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Manager is an accepted invitational company role', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Invitation is scoped to target organization and assigned requested role', () => { pm.expect(d.role).to.eql('Manager'); pm.expect(d.organization_id).to.eql(pm.environment.get('invite_target_organization_id')); });"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{role_test_email}}\",\n  \"full_name\": \"Postman Role Test Manager\",\n  \"role\": \"Manager\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Valid Employee role with target-tenant department (201)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('valid_employee_test_email', (pm.environment.get('invite_email_prefix') || 'postman-qa') + '-employee-' + Date.now() + '@example.com');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee role is accepted when a department is supplied (HTTP 201)', () => pm.response.to.have.status(201)); const d = pm.response.json(); pm.test('Employee invite preserves organization and department scope', () => { pm.expect(d.role).to.eql('Employee'); pm.expect(d.organization_id).to.eql(pm.environment.get('invite_target_organization_id')); pm.expect(d.department_id).to.eql(pm.environment.get('target_department_id')); });"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{valid_employee_test_email}}\",\n  \"full_name\": \"Postman Valid Employee\",\n  \"role\": \"Employee\",\n  \"department_id\": \"{{target_department_id}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Invalid role name (422)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('invalid_role_test_email', (pm.environment.get('invite_email_prefix') || 'postman-qa') + '-invalid-' + Date.now() + '@example.com');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unknown role is rejected with HTTP 422', () => pm.response.to.have.status(422)); pm.test('Validation detail is present', () => pm.expect(pm.response.json().detail).to.exist);"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{invalid_role_test_email}}\",\n  \"full_name\": \"Postman Invalid Role\",\n  \"role\": \"NotACompanyRole\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Cannot invite a second CompanyOwner through member-invite API (403)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('owner_role_test_email', (pm.environment.get('invite_email_prefix') || 'postman-qa') + '-owner-' + Date.now() + '@example.com');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('CompanyOwner assignment is forbidden through member invites (HTTP 403)', () => pm.response.to.have.status(403));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{owner_role_test_email}}\",\n  \"full_name\": \"Postman Owner Role Test\",\n  \"role\": \"CompanyOwner\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Employee invitation without department (422)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('employee_no_dept_email', (pm.environment.get('invite_email_prefix') || 'postman-qa') + '-employee-no-dept-' + Date.now() + '@example.com');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee invitation requires department_id (HTTP 422)', () => pm.response.to.have.status(422)); pm.test('Error explains department requirement', () => pm.expect(pm.response.json().detail).to.eql('Department is required for Employee role'));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{employee_no_dept_email}}\",\n  \"full_name\": \"Postman Employee Without Department\",\n  \"role\": \"Employee\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Employee token cannot list organization members (403)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{employee_token}}" }], "url": "{{base_url}}/api/members" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Employee is denied member-administration endpoint with HTTP 403', () => pm.response.to.have.status(403));"] } }]
+        },
+        {
+          "name": "Invite using another organization's department is denied (404)",
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.environment.set('cross_department_test_email', (pm.environment.get('invite_email_prefix') || 'postman-qa') + '-cross-dept-' + Date.now() + '@example.com');"] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Foreign-tenant department cannot be attached to this organization invite (HTTP 404)', () => pm.response.to.have.status(404));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{cross_department_test_email}}\",\n  \"full_name\": \"Postman Cross-Tenant Department Test\",\n  \"role\": \"Employee\",\n  \"department_id\": \"{{other_organization_department_id}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/members/invitations" }
+        },
+        {
+          "name": "Cross-organization department read is isolated (404; configure other org department ID)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{target_owner_token}}" }], "url": "{{base_url}}/api/departments/{{other_organization_department_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Department from another organization is not visible (HTTP 404)', () => pm.response.to.have.status(404));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "7. Negative and Security Testing",
+      "item": [
+        {
+          "name": "Platform account cannot select a company (403; optional platform token)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{platform_token}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"organization_id\": \"{{organization_id}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/api/auth/select-company" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Platform accounts cannot select organizations (HTTP 403)', () => pm.response.to.have.status(403));"] } }]
+        },
+        {
+          "name": "Invalid or expired JWT is rejected (401; supply expired signed token to test expiry)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{expired_or_invalid_token}}" }], "url": "{{base_url}}/api/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid/expired bearer JWT is rejected with HTTP 401', () => pm.response.to.have.status(401));"] } }]
+        }
+      ]
+    }
+  ]
+}
