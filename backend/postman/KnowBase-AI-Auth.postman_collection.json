@@ -1,0 +1,168 @@
+{
+  "info": {
+    "name": "KnowBase-AI Authentication and Admin API",
+    "description": "Sequential Postman cases for the implemented auth and SuperAdmin admin-management endpoints. Configure collection variables before running. Start with the SuperAdmin login; run destructive/deactivation cases in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8001" },
+    { "key": "superAdminIdentifier", "value": "replace-with-superadmin-username-or-email" },
+    { "key": "superAdminPassword", "value": "replace-with-superadmin-password" },
+    { "key": "adminUsername", "value": "postman.admin" },
+    { "key": "adminEmail", "value": "postman.admin@example.com" },
+    { "key": "adminFullName", "value": "Postman Test Admin" },
+    { "key": "adminInitialPassword", "value": "AdminPass1!" },
+    { "key": "adminNewPassword", "value": "ChangedPass2!" },
+    { "key": "superAdminToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "adminId", "value": "" },
+    { "key": "retryAfter", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. SuperAdmin login (200; stores token)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{superAdminIdentifier}}\",\n  \"password\": \"{{superAdminPassword}}\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/api/auth/login"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));", "const data = pm.response.json();", "pm.test('Response has bearer token and safe user fields', () => { pm.expect(data.token_type).to.eql('bearer'); pm.expect(data.access_token).to.be.a('string'); pm.expect(data.user.role).to.eql('SuperAdmin'); pm.expect(data.user).to.not.have.property('password_hash'); });", "pm.collectionVariables.set('superAdminToken', data.access_token);"] } }]
+    },
+    {
+      "name": "2. SuperAdmin /me (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/auth/me" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));", "pm.test('Current user is SuperAdmin', () => pm.expect(pm.response.json().role).to.eql('SuperAdmin'));"] } }]
+    },
+    {
+      "name": "3. No token on /me (401)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/me" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 401', () => pm.response.to.have.status(401));"] } }]
+    },
+    {
+      "name": "4. Invalid login credentials (401 generic)",
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"unknown.user@example.com\",\n  \"password\": \"WrongPass1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/auth/login" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 401', () => pm.response.to.have.status(401));", "pm.test('Generic login error', () => pm.expect(pm.response.json().detail).to.eql('Invalid credentials'));"] } }]
+    },
+    {
+      "name": "5. Create Admin (201; stores id)",
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"username\": \"{{adminUsername}}\",\n  \"email\": \"{{adminEmail}}\",\n  \"full_name\": \"{{adminFullName}}\",\n  \"password\": \"{{adminInitialPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/superadmin/admins/" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 201', () => pm.response.to.have.status(201));", "const data = pm.response.json();", "pm.test('Admin has no password hash in response', () => { pm.expect(data.role).to.eql('Admin'); pm.expect(data).to.not.have.property('password_hash'); });", "pm.collectionVariables.set('adminId', data.id);"] } }]
+    },
+    {
+      "name": "6. Duplicate admin (409)",
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"username\": \"{{adminUsername}}\",\n  \"email\": \"different@example.com\",\n  \"full_name\": \"Duplicate Username\",\n  \"password\": \"AdminPass1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/superadmin/admins/" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Duplicate username returns 409', () => pm.response.to.have.status(409));"] } }]
+    },
+    {
+      "name": "7. Duplicate email case-insensitively (409)",
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"username\": \"different.admin\",\n  \"email\": \"{{adminEmail}}\",\n  \"full_name\": \"Duplicate Email\",\n  \"password\": \"AdminPass1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/superadmin/admins/" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Duplicate email returns 409', () => pm.response.to.have.status(409));"] } }]
+    },
+    {
+      "name": "8. Invalid password policy (422)",
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"username\": \"weak.pass.user\",\n  \"email\": \"weak.pass@example.com\",\n  \"full_name\": \"Weak Password Test\",\n  \"password\": \"weakpassword\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/superadmin/admins/" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Password policy violation returns 422', () => pm.response.to.have.status(422));", "pm.test('Validation message is present', () => pm.expect(pm.response.json().detail).to.be.a('string'));"] } }]
+    },
+    {
+      "name": "9. Login as Admin (200; stores token)",
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{adminEmail}}\",\n  \"password\": \"{{adminInitialPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/auth/login" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));", "const data = pm.response.json();", "pm.test('Admin role and token returned', () => { pm.expect(data.user.role).to.eql('Admin'); pm.expect(data.access_token).to.be.a('string'); });", "pm.collectionVariables.set('adminToken', data.access_token);"] } }]
+    },
+    {
+      "name": "10. Admin /me (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/auth/me" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));", "pm.test('Current user is Admin', () => pm.expect(pm.response.json().role).to.eql('Admin'));"] } }]
+    },
+    {
+      "name": "11. Admin forbidden from SuperAdmin route (403)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin is forbidden (403)', () => pm.response.to.have.status(403));"] } }]
+    },
+    {
+      "name": "12. Admin changes password (200)",
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"current_password\": \"{{adminInitialPassword}}\",\n  \"new_password\": \"{{adminNewPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/auth/change-password" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Password changed successfully', () => pm.response.to.have.status(200));"] } }]
+    },
+    {
+      "name": "13. Old Admin password now fails (401)",
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{adminUsername}}\",\n  \"password\": \"{{adminInitialPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/auth/login" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Old password is rejected', () => pm.response.to.have.status(401));"] } }]
+    },
+    {
+      "name": "14. New Admin password works (200; refreshes token)",
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{adminEmail}}\",\n  \"password\": \"{{adminNewPassword}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/auth/login" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('New password is accepted', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"] } }]
+    },
+    {
+      "name": "15. SuperAdmin list admins (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/?page=1&page_size=20" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status is 200 and pagination fields exist', () => { pm.response.to.have.status(200); const d = pm.response.json(); pm.expect(d.items).to.be.an('array'); pm.expect(d.total).to.be.a('number'); });"] } }]
+    },
+    {
+      "name": "16. Search admin (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/?search={{adminUsername}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Search returns admin', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().items.length).to.be.greaterThan(0); });"] } }]
+    },
+    {
+      "name": "17. Get admin by id (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/{{adminId}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin is returned without password hash', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('adminId')); pm.expect(pm.response.json()).to.not.have.property('password_hash'); });"] } }]
+    },
+    {
+      "name": "18. Deactivate admin (200)",
+      "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"is_active\": false\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/superadmin/admins/{{adminId}}/status" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin deactivated', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().is_active).to.eql(false); });"] } }]
+    },
+    {
+      "name": "19. Deactivated Admin token is rejected (401)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/auth/me" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Existing token fails after deactivation', () => pm.response.to.have.status(401));"] } }]
+    },
+    {
+      "name": "20. Reactivate admin (200)",
+      "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"is_active\": true\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/superadmin/admins/{{adminId}}/status" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin reactivated', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().is_active).to.eql(true); });"] } }]
+    },
+    {
+      "name": "21. Reactivated Admin token works again (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/auth/me" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Token is usable after reactivation', () => pm.response.to.have.status(200));"] } }]
+    },
+    {
+      "name": "22. Soft-delete admin (204)",
+      "request": { "method": "DELETE", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/{{adminId}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Admin soft deleted', () => pm.response.to.have.status(204));"] } }]
+    },
+    {
+      "name": "23. Deleted admin hidden by default (404)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/{{adminId}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Deleted admin is hidden', () => pm.response.to.have.status(404));"] } }]
+    },
+    {
+      "name": "24. Deleted admin visible when included (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/{{adminId}}?include_deleted=true" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Deleted admin is visible when requested', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().deleted_at).to.not.eql(null); });"] } }]
+    },
+    {
+      "name": "25. Deleted admin appears in include_deleted list (200)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }], "url": "{{baseUrl}}/api/superadmin/admins/?include_deleted=true&search={{adminUsername}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Deleted admin appears in list', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().items.length).to.be.greaterThan(0); });"] } }]
+    },
+    {
+      "name": "26. Deleted admin cannot be reactivated (409)",
+      "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"is_active\": true\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/superadmin/admins/{{adminId}}/status" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Deleted admin cannot be reactivated', () => pm.response.to.have.status(409));"] } }]
+    },
+    {
+      "name": "27. Deleted admin token is rejected (401)",
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/api/auth/me" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Deleted account token is rejected', () => pm.response.to.have.status(401));"] } }]
+    },
+    {
+      "name": "28. Rate limit - repeat failed login (current implementation returns 429 on attempt 5)",
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"ratelimit.postman@example.com\",\n  \"password\": \"WrongPass1!\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/api/auth/login" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Rate-limit response is 401 before threshold and 429 at/after threshold', () => { pm.expect([401, 429]).to.include(pm.response.code); if (pm.response.code === 429) { pm.expect(pm.response.headers.get('Retry-After')).to.exist; pm.collectionVariables.set('retryAfter', pm.response.headers.get('Retry-After')); } });"] } }]
+    }
+  ]
+}
