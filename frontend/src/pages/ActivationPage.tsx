@@ -6,6 +6,7 @@ import './ActivationPage.css'
 
 type ActivationPageProps = {
   onNavigateToLogin: () => void
+  onNavigateToResetPassword: (token: string) => void
 }
 
 type PageState = 'validating' | 'ready' | 'submitting' | 'success' | 'invalid' | 'unavailable' | 'conflict'
@@ -78,7 +79,7 @@ function getCompletionState(error: unknown): { state: PageState; message: string
   return { state: 'ready', message: 'We couldn’t complete activation. Please review your details and try again.' }
 }
 
-function ActivationPage({ onNavigateToLogin }: ActivationPageProps) {
+function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: ActivationPageProps) {
   const [token] = useState(readFragmentToken)
   const [state, setState] = useState<PageState>(token ? 'validating' : 'invalid')
   const [preview, setPreview] = useState<ActivationPreview | null>(null)
@@ -99,6 +100,10 @@ function ActivationPage({ onNavigateToLogin }: ActivationPageProps) {
     validationRequest.current
       .then((result) => {
         if (!active) return
+        if (result.purpose === 'password_reset') {
+          onNavigateToResetPassword(token)
+          return
+        }
         if (!ACTIVATION_PURPOSES.has(result.purpose)) {
           setState('invalid')
           setMessage('This link is not an account activation link. Use the correct email link or sign in.')
@@ -119,7 +124,7 @@ function ActivationPage({ onNavigateToLogin }: ActivationPageProps) {
       })
 
     return () => { active = false }
-  }, [token])
+  }, [onNavigateToResetPassword, token])
 
   const isNewAccount = preview ? !preview.account_exists : false
   const needsUsername = isNewAccount

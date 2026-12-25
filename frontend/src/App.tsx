@@ -4,6 +4,7 @@ import ActivationPage from './pages/ActivationPage.js'
 import LoginPage from './pages/LoginPage.js'
 import OrganizationSelectionPage from './pages/OrganizationSelectionPage.js'
 import ForgotPasswordPage from './pages/ForgotPasswordPage.js'
+import ResetPasswordPage from './pages/ResetPasswordPage.js'
 import './App.css'
 
 type AuthSession = LoginResponse & {
@@ -60,12 +61,30 @@ function App() {
     navigate('/', true)
   }
 
+  const handleResetPasswordNavigation = (token: string) => {
+    navigate(`/reset-password#token=${encodeURIComponent(token)}`, true)
+  }
+
   if (path === '/activate') {
-    return <ActivationPage onNavigateToLogin={handleActivationLoginNavigation} />
+    return (
+      <ActivationPage
+        onNavigateToLogin={handleActivationLoginNavigation}
+        onNavigateToResetPassword={handleResetPasswordNavigation}
+      />
+    )
   }
 
   if (path === '/forgot-password') {
     return <ForgotPasswordPage onNavigateToLogin={handleActivationLoginNavigation} />
+  }
+
+  if (path === '/reset-password') {
+    return (
+      <ResetPasswordPage
+        onNavigateToLogin={handleActivationLoginNavigation}
+        onNavigateToForgotPassword={() => navigate('/forgot-password')}
+      />
+    )
   }
 
   if (path === '/select-organization' && session && session.memberships.length > 1) {

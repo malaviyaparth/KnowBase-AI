@@ -66,3 +66,17 @@ export async function forgotPassword(payload: ForgotPasswordRequest): Promise<Fo
   const response = await api.post<ForgotPasswordResponse>('/api/auth/forgot-password', payload)
   return response.data
 }
+
+export type ResetPasswordRequest = {
+  token: string
+  new_password: string
+}
+
+export type ResetPasswordResponse = {
+  detail: string
+}
+
+export async function resetPassword(payload: ResetPasswordRequest): Promise<ResetPasswordResponse> {
+  const response = await api.post<ResetPasswordResponse>('/api/auth/reset-password', payload)
+  return response.data
+}
