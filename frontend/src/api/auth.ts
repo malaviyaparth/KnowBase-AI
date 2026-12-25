@@ -34,3 +34,22 @@ export async function login(credentials: LoginRequest): Promise<LoginResponse> {
   const response = await api.post<LoginResponse>('/api/auth/login', credentials)
   return response.data
 }
+
+export type SelectOrganizationResponse = {
+  access_token: string
+  token_type: string
+  expires_in: number
+  membership: LoginMembership
+}
+
+export async function selectOrganization(
+  organizationId: string,
+  accessToken: string,
+): Promise<SelectOrganizationResponse> {
+  const response = await api.post<SelectOrganizationResponse>(
+    '/api/auth/select-company',
+    { organization_id: organizationId },
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  )
+  return response.data
+}

@@ -1,16 +1,67 @@
-import { useState } from 'react'
-import type { LoginResponse } from './api/auth.js'
+import { useEffect, useState } from 'react'
+import type { LoginMembership, LoginResponse, SelectOrganizationResponse } from './api/auth.js'
 import LoginPage from './pages/LoginPage.js'
+import OrganizationSelectionPage from './pages/OrganizationSelectionPage.js'
 import './App.css'
 
-function App() {
-  const [session, setSession] = useState<LoginResponse | null>(null)
+type AuthSession = LoginResponse & {
+  selectedMembership: LoginMembership | null
+}
 
-  const handleAuthenticated = (authenticatedSession: LoginResponse) => {
-    if (authenticatedSession.memberships.length > 1) {
-      window.history.pushState({}, '', '/select-organization')
+function App() {
+  const [session, setSession] = useState<AuthSession | null>(null)
+  const [path, setPath] = useState(window.location.pathname)
+
+  useEffect(() => {
+    const handlePopState = () => setPath(window.location.pathname)
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  useEffect(() => {
+    if (path === '/select-organization' && !session) {
+      window.history.replaceState({}, '', '/')
     }
-    setSession(authenticatedSession)
+  }, [path, session])
+
+  const navigate = (nextPath: string, replace = false) => {
+    if (replace) window.history.replaceState({}, '', nextPath)
+    else window.history.pushState({}, '', nextPath)
+    setPath(nextPath)
+  }
+
+  const handleAuthenticated = (loginResponse: LoginResponse) => {
+    setSession({
+      ...loginResponse,
+      selectedMembership: loginResponse.memberships.length === 1 ? loginResponse.memberships[0] : null,
+    })
+    navigate(loginResponse.memberships.length > 1 ? '/select-organization' : '/')
+  }
+
+  const handleOrganizationSelected = (result: SelectOrganizationResponse) => {
+    setSession((current) => current ? {
+      ...current,
+      access_token: result.access_token,
+      token_type: result.token_type,
+      expires_in: result.expires_in,
+      selectedMembership: result.membership,
+    } : current)
+  }
+
+  const handleLogout = () => {
+    setSession(null)
+    navigate('/', true)
+  }
+
+  if (path === '/select-organization' && session && session.memberships.length > 1) {
+    return (
+      <OrganizationSelectionPage
+        session={session}
+        selectedMembership={session.selectedMembership}
+        onSelected={handleOrganizationSelected}
+        onLogout={handleLogout}
+      />
+    )
   }
 
   return <LoginPage onAuthenticated={handleAuthenticated} session={session} />
