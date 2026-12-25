@@ -147,6 +147,13 @@ def select_company(db: Session, user: User, organization_id: UUID) -> tuple[str,
     return token, expires_in, membership
 
 
+def update_profile(db: Session, user: User, full_name: str) -> User:
+    updated_user = UserRepository().update(db, user, full_name=full_name.strip())
+    db.commit()
+    db.refresh(updated_user)
+    return updated_user
+
+
 def change_password(db: Session, user: User, current_password: str, new_password: str) -> User:
     if not verify_password(current_password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")

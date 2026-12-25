@@ -15,13 +15,14 @@ from app.schemas.auth import (
     SelectCompanyRequest,
     SelectCompanyResponse,
 )
-from app.schemas.user import UserResponse
+from app.schemas.user import ProfileUpdateRequest, UserResponse
 from app.services.auth_service import (
     change_password,
     forgot_password,
     login,
     reset_password,
     select_company,
+    update_profile,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -74,6 +75,15 @@ def select_company_endpoint(
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)):
     return _user_shape(current_user)
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_me(
+    payload: ProfileUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _user_shape(update_profile(db, current_user, payload.full_name))
 
 
 @router.post("/change-password")

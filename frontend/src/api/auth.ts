@@ -30,6 +30,48 @@ export type LoginResponse = {
   memberships: LoginMembership[]
 }
 
+export type CurrentUserResponse = LoginUser
+
+export async function getCurrentUser(accessToken: string): Promise<CurrentUserResponse> {
+  const response = await api.get<CurrentUserResponse>('/api/auth/me', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return response.data
+}
+
+export type UpdateProfileRequest = {
+  full_name: string
+}
+
+export async function updateProfile(
+  payload: UpdateProfileRequest,
+  accessToken: string,
+): Promise<CurrentUserResponse> {
+  const response = await api.patch<CurrentUserResponse>('/api/auth/me', payload, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return response.data
+}
+
+export type ChangePasswordRequest = {
+  current_password: string
+  new_password: string
+}
+
+export type ChangePasswordResponse = {
+  detail: string
+}
+
+export async function changePassword(
+  payload: ChangePasswordRequest,
+  accessToken: string,
+): Promise<ChangePasswordResponse> {
+  const response = await api.post<ChangePasswordResponse>('/api/auth/change-password', payload, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return response.data
+}
+
 export async function login(credentials: LoginRequest): Promise<LoginResponse> {
   const response = await api.post<LoginResponse>('/api/auth/login', credentials)
   return response.data

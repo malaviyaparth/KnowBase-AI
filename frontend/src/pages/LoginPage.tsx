@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import axios from 'axios'
-import { AlertCircle, BookOpen, Check, Eye, EyeOff, LockKeyhole, LoaderCircle } from 'lucide-react'
+import { AlertCircle, BookOpen, Check, Eye, EyeOff, LockKeyhole, LoaderCircle, UserRound } from 'lucide-react'
 import { login, type LoginResponse } from '../api/auth.js'
 
 type LoginPageProps = {
   onAuthenticated: (session: LoginResponse) => void
   onForgotPassword: () => void
+  onNavigateToProfile: () => void
+  notice: string
   session: LoginResponse | null
 }
 
@@ -58,7 +60,7 @@ function validate(fields: LoginFields): FieldErrors {
   return errors
 }
 
-function LoginPage({ onAuthenticated, onForgotPassword, session }: LoginPageProps) {
+function LoginPage({ onAuthenticated, onForgotPassword, onNavigateToProfile, notice, session }: LoginPageProps) {
   const [fields, setFields] = useState<LoginFields>({ identifier: '', password: '' })
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState('')
@@ -105,6 +107,8 @@ function LoginPage({ onAuthenticated, onForgotPassword, session }: LoginPageProp
             <span>KnowBase AI</span>
           </a>
 
+          {notice && !session && <div className="profile-success login-notice" role="status"><Check size={17} aria-hidden="true" /><span>{notice}</span></div>}
+
           {session ? (
             <section className="success-panel" aria-live="polite">
               <h1 className="success-title" id="login-title"><Check size={19} aria-hidden="true" /> You’re signed in</h1>
@@ -118,6 +122,9 @@ function LoginPage({ onAuthenticated, onForgotPassword, session }: LoginPageProp
                   Your session is held in memory for this tab. The post-login dashboard is not part of this module.
                 </p>
               )}
+              <button className="secondary-text-button login-profile-link" type="button" onClick={onNavigateToProfile}>
+                <UserRound size={16} aria-hidden="true" /> View My Profile
+              </button>
             </section>
           ) : (
             <>

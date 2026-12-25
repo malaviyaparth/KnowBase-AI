@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import axios from 'axios'
-import { AlertCircle, ArrowLeft, Building2, Check, LoaderCircle, LogOut } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Building2, Check, LoaderCircle, LogOut, UserRound } from 'lucide-react'
 import { selectOrganization, type LoginMembership, type SelectOrganizationResponse } from '../api/auth.js'
 import type { LoginResponse } from '../api/auth.js'
 
@@ -9,6 +9,7 @@ type OrganizationSelectionPageProps = {
   selectedMembership: LoginMembership | null
   onSelected: (result: SelectOrganizationResponse) => void
   onLogout: () => void
+  onProfile: () => void
 }
 
 function initials(name: string): string {
@@ -40,7 +41,7 @@ function getSelectionError(error: unknown): string {
   return 'We couldn’t complete your organization selection. Please try again.'
 }
 
-function OrganizationSelectionPage({ session, selectedMembership, onSelected, onLogout }: OrganizationSelectionPageProps) {
+function OrganizationSelectionPage({ session, selectedMembership, onSelected, onLogout, onProfile }: OrganizationSelectionPageProps) {
   const [selectedOrganizationId, setSelectedOrganizationId] = useState(selectedMembership?.organization_id ?? '')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -82,6 +83,10 @@ function OrganizationSelectionPage({ session, selectedMembership, onSelected, on
         <button className="org-logout" type="button" onClick={onLogout}>
           <LogOut size={16} aria-hidden="true" />
           <span>Back to sign in</span>
+        </button>
+        <button className="org-logout" type="button" onClick={onProfile} aria-label="View My Profile">
+          <UserRound size={16} aria-hidden="true" />
+          <span>My Profile</span>
         </button>
       </header>
 

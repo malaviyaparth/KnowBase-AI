@@ -102,6 +102,18 @@ def test_platform_user_login_and_me_and_change_password(client, auth_db):
 
     headers = {"Authorization": f"Bearer {body['access_token']}"}
     assert client.get("/api/auth/me", headers=headers).status_code == 200
+    profile_resp = client.patch("/api/auth/me", json={"full_name": " Updated Admin "}, headers=headers)
+    assert profile_resp.status_code == 200
+    assert profile_resp.json()["full_name"] == "Updated Admin"
+    assert profile_resp.json()["email"] == "admin_one@knowbase.ai"
+    assert profile_resp.json()["username"] == "admin_one"
+    assert client.get("/api/auth/me", headers=headers).json()["full_name"] == "Updated Admin"
+    assert client.patch("/api/auth/me", json={"full_name": "   "}, headers=headers).status_code == 422
+    assert client.patch(
+        "/api/auth/me",
+        json={"full_name": "Changed", "role": "SuperAdmin"},
+        headers=headers,
+    ).status_code == 422
     assert client.get("/_test-auth-probe/platform-admin", headers=headers).status_code == 200
     assert client.get("/_test-auth-probe/company-any", headers=headers).status_code == 403
 
@@ -119,6 +131,11 @@ def test_platform_user_login_and_me_and_change_password(client, auth_db):
     )
     assert cp_resp.status_code == 200
     assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_profile_update_requires_authentication(client):
+    response = client.patch("/api/auth/me", json={"full_name": "Updated Name"})
+    assert response.status_code == 401
 
 
 def test_single_membership_login_includes_org_claim(client, auth_db):
