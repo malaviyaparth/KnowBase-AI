@@ -5,6 +5,7 @@ import { login, type LoginResponse } from '../api/auth.js'
 
 type LoginPageProps = {
   onAuthenticated: (session: LoginResponse) => void
+  onForgotPassword: () => void
   session: LoginResponse | null
 }
 
@@ -57,7 +58,7 @@ function validate(fields: LoginFields): FieldErrors {
   return errors
 }
 
-function LoginPage({ onAuthenticated, session }: LoginPageProps) {
+function LoginPage({ onAuthenticated, onForgotPassword, session }: LoginPageProps) {
   const [fields, setFields] = useState<LoginFields>({ identifier: '', password: '' })
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState('')
@@ -184,7 +185,13 @@ function LoginPage({ onAuthenticated, session }: LoginPageProps) {
                 </div>
 
                 <div className="form-meta">
-                  <a className="text-link" href="/forgot-password">Forgot password?</a>
+                  <a
+                    className="text-link"
+                    href="/forgot-password"
+                    onClick={(event) => { event.preventDefault(); onForgotPassword() }}
+                  >
+                    Forgot password?
+                  </a>
                 </div>
 
                 <button className="primary-button" type="submit" disabled={isSubmitting}>

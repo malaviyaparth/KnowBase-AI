@@ -3,6 +3,7 @@ import type { LoginMembership, LoginResponse, SelectOrganizationResponse } from 
 import ActivationPage from './pages/ActivationPage.js'
 import LoginPage from './pages/LoginPage.js'
 import OrganizationSelectionPage from './pages/OrganizationSelectionPage.js'
+import ForgotPasswordPage from './pages/ForgotPasswordPage.js'
 import './App.css'
 
 type AuthSession = LoginResponse & {
@@ -63,6 +64,10 @@ function App() {
     return <ActivationPage onNavigateToLogin={handleActivationLoginNavigation} />
   }
 
+  if (path === '/forgot-password') {
+    return <ForgotPasswordPage onNavigateToLogin={handleActivationLoginNavigation} />
+  }
+
   if (path === '/select-organization' && session && session.memberships.length > 1) {
     return (
       <OrganizationSelectionPage
@@ -74,7 +79,13 @@ function App() {
     )
   }
 
-  return <LoginPage onAuthenticated={handleAuthenticated} session={session} />
+  return (
+    <LoginPage
+      onAuthenticated={handleAuthenticated}
+      onForgotPassword={() => navigate('/forgot-password')}
+      session={session}
+    />
+  )
 }
 
 export default App

@@ -455,6 +455,27 @@
   border: 0;
 }
 
+.secondary-text-button {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: #4338ca;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.secondary-text-button:hover { color: #3730a3; text-decoration: underline; text-underline-offset: 3px; }
+.secondary-text-button:focus-visible { outline: 3px solid rgb(99 102 241 / 45%); outline-offset: 2px; }
+.forgot-success { display: grid; gap: 12px; }
+.forgot-success .secondary-text-button { margin-top: 4px; }
+
 @media (max-width: 900px) {
   .auth-shell { grid-template-columns: 1fr; }
   .auth-panel { min-height: 100vh; min-height: 100svh; padding: 40px 24px 24px; }

@@ -53,3 +53,16 @@ export async function selectOrganization(
   )
   return response.data
 }
+
+export type ForgotPasswordRequest = {
+  email: string
+}
+
+export type ForgotPasswordResponse = {
+  detail: string
+}
+
+export async function forgotPassword(payload: ForgotPasswordRequest): Promise<ForgotPasswordResponse> {
+  const response = await api.post<ForgotPasswordResponse>('/api/auth/forgot-password', payload)
+  return response.data
+}
