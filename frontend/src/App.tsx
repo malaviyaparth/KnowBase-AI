@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LoginMembership, LoginResponse, SelectOrganizationResponse } from './api/auth.js'
+import ActivationPage from './pages/ActivationPage.js'
 import LoginPage from './pages/LoginPage.js'
 import OrganizationSelectionPage from './pages/OrganizationSelectionPage.js'
 import './App.css'
@@ -51,6 +52,15 @@ function App() {
   const handleLogout = () => {
     setSession(null)
     navigate('/', true)
+  }
+
+  const handleActivationLoginNavigation = () => {
+    setSession(null)
+    navigate('/', true)
+  }
+
+  if (path === '/activate') {
+    return <ActivationPage onNavigateToLogin={handleActivationLoginNavigation} />
   }
 
   if (path === '/select-organization' && session && session.memberships.length > 1) {

@@ -1,0 +1,179 @@
+.activation-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 40px;
+  background: #f8fafc;
+}
+
+.activation-header {
+  width: min(100%, 1120px);
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 auto;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.activation-secure {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+}
+.activation-secure svg { color: #4f46e5; }
+
+.activation-content {
+  width: min(100%, 460px);
+  margin: auto;
+  padding: 44px 0 52px;
+}
+
+.activation-heading-block { margin-bottom: 25px; }
+.activation-state-icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 22px;
+  border: 1px solid #e0e7ff;
+  border-radius: 11px;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+.activation-state-icon.is-success { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.activation-state-icon.is-error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.activation-eyebrow {
+  margin: 0 0 10px;
+  color: #6366f1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+}
+.activation-title {
+  margin: 0;
+  color: #111827;
+  font-size: clamp(27px, 4vw, 32px);
+  font-weight: 650;
+  letter-spacing: -1px;
+  line-height: 1.22;
+}
+.activation-description {
+  margin: 10px 0 0;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.activation-form {
+  display: grid;
+  gap: 19px;
+}
+.activation-invite-summary {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 2px;
+  padding: 15px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+.activation-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12px;
+}
+.activation-summary-row span { flex: 0 0 auto; color: #64748b; }
+.activation-summary-row strong {
+  overflow: hidden;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+.activation-help { margin: 0; color: #64748b; font-size: 11px; line-height: 1.55; }
+
+.activation-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.activation-alert svg { flex: 0 0 auto; margin-top: 1px; }
+.activation-result { display: grid; gap: 18px; }
+.activation-result .primary-button { min-height: 47px; }
+.activation-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 58px;
+  color: #475569;
+  font-size: 13px;
+}
+.activation-loading svg { color: #4f46e5; }
+.activation-success-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 15px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+}
+.activation-success-message > svg { flex: 0 0 auto; margin-top: 1px; }
+.activation-success-message div { display: grid; gap: 4px; }
+.activation-success-message strong { font-size: 13px; }
+.activation-success-message span { color: #166534; font-size: 12px; line-height: 1.5; }
+.activation-footer-link { display: flex; justify-content: center; margin-top: 26px; }
+.activation-footer-link button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.activation-footer-link button:hover { color: #3730a3; }
+.activation-footer-link button:focus-visible,
+.activation-header .brand:focus-visible {
+  outline: 3px solid rgb(99 102 241 / 45%);
+  outline-offset: 3px;
+}
+.activation-page-footer {
+  padding: 20px 0 24px;
+  color: #94a3b8;
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .activation-shell { padding: 0 22px; }
+  .activation-header { min-height: 66px; }
+  .activation-secure { font-size: 0; }
+  .activation-secure svg { width: 19px; height: 19px; }
+  .activation-content { padding: 35px 0 42px; }
+  .activation-heading-block { margin-bottom: 21px; }
+  .activation-state-icon { margin-bottom: 18px; }
+  .activation-form { gap: 17px; }
+  .activation-summary-row { align-items: flex-start; }
+}
