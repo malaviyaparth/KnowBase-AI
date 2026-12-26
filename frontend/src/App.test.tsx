@@ -8,6 +8,7 @@ import App from './App.js'
 import * as activationApi from './api/activation.js'
 import * as authApi from './api/auth.js'
 import * as adminsApi from './features/admins/api.js'
+import * as companyRequestsApi from './features/company-requests/api.js'
 import * as platformApi from './features/platform/api.js'
 
 vi.mock('./api/auth.js', () => ({
@@ -35,6 +36,14 @@ vi.mock('./features/platform/api.js', async (importOriginal) => {
   }
 })
 
+vi.mock('./features/company-requests/api.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./features/company-requests/api.js')>()
+  return {
+    ...actual,
+    getCompanyRequest: vi.fn(),
+  }
+})
+
 vi.mock('./features/admins/api.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./features/admins/api.js')>()
   return {
@@ -47,6 +56,7 @@ vi.mock('./features/admins/api.js', async (importOriginal) => {
 const mockedAuth = vi.mocked(authApi)
 const mockedActivation = vi.mocked(activationApi)
 const mockedAdmins = vi.mocked(adminsApi)
+const mockedCompanyRequests = vi.mocked(companyRequestsApi)
 const mockedPlatform = vi.mocked(platformApi)
 
 function makeAxiosError(status: number, detail?: string): AxiosError {
@@ -85,6 +95,9 @@ function LocationProbe() {
       </button>
       <button type="button" onClick={() => navigate('/platform/requests')}>
         Test navigate Requests
+      </button>
+      <button type="button" onClick={() => navigate('/platform/requests/req-1')}>
+        Test navigate RequestDetail
       </button>
     </div>
   )
@@ -581,12 +594,28 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
       recentOrganizations: [],
       partialErrorMessage: null,
     })
+    const samplePendingRequest = {
+      id: 'req-1',
+      company_name: 'Northstar Labs',
+      owner_name: 'Elena Vance',
+      email: 'elena@northstar.io',
+      phone: '+1 555-0101',
+      status: 'pending' as const,
+      rejection_reason: null,
+      reviewed_by: null,
+      reviewed_at: null,
+      organization_id: null,
+      created_at: '2026-12-22T09:00:00Z',
+      updated_at: '2026-12-22T09:00:00Z',
+      documents: [],
+    }
     mockedPlatform.listCompanyRequests.mockResolvedValueOnce({
-      items: [],
-      total: 0,
+      items: [samplePendingRequest],
+      total: 1,
       page: 1,
       page_size: 20,
     })
+    mockedCompanyRequests.getCompanyRequest.mockResolvedValueOnce(samplePendingRequest)
     mockedAuth.login.mockResolvedValueOnce({
       access_token: 'adm-tok',
       token_type: 'bearer',
@@ -611,6 +640,15 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.click(screen.getByRole('link', { name: 'Registration Requests' }))
     expect(await screen.findByRole('heading', { name: 'Registration Requests' })).toBeInTheDocument()
     expect(mockedPlatform.listCompanyRequests).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('link', { name: 'Review' }))
+    expect(await screen.findByRole('heading', { name: 'Northstar Labs' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/platform/requests/req-1')
+    expect(mockedCompanyRequests.getCompanyRequest).toHaveBeenCalledWith(
+      'adm-tok',
+      'req-1',
+      expect.any(AbortSignal),
+    )
 
     await user.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
@@ -677,6 +715,9 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Test navigate Requests' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Test navigate RequestDetail' }))
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(mockedPlatform.listCompanyRequests).toHaveBeenCalledTimes(2)
+    expect(mockedCompanyRequests.getCompanyRequest).toHaveBeenCalledTimes(1)
   })
 })

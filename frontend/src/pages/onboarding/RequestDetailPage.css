@@ -1,0 +1,235 @@
+.kb-req-detail {
+  display: grid;
+  gap: var(--kb-space-4);
+}
+
+.kb-req-detail-back-row {
+  display: flex;
+  align-items: center;
+}
+
+.kb-req-status-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--kb-space-4);
+  padding: var(--kb-space-4);
+  border: 1px solid var(--kb-border);
+  border-radius: var(--kb-radius-panel);
+  background: var(--kb-bg-surface);
+}
+
+.kb-req-status-copy {
+  display: grid;
+  gap: var(--kb-space-2);
+  flex: 1 1 320px;
+}
+
+.kb-req-status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kb-space-3);
+}
+
+.kb-req-section-title {
+  margin: 0;
+  color: var(--kb-text-primary);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.kb-req-status-help {
+  margin: 0;
+  color: var(--kb-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  max-width: 68ch;
+}
+
+.kb-req-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kb-space-2);
+}
+
+.kb-req-rejection-box {
+  padding: var(--kb-space-3);
+  border: 1px solid var(--kb-danger-border);
+  border-radius: var(--kb-radius-control);
+  background: var(--kb-danger-bg);
+  color: var(--kb-danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.kb-req-rejection-box p {
+  margin: 4px 0 0;
+  color: var(--kb-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.kb-req-dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--kb-space-4);
+  margin: 0;
+  padding: var(--kb-space-4);
+}
+
+.kb-req-dl > div {
+  min-width: 0;
+}
+
+.kb-req-dl dt {
+  margin-bottom: 4px;
+  color: var(--kb-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kb-req-dl dd {
+  margin: 0;
+  color: var(--kb-text-primary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.kb-req-doc-error-wrap {
+  padding: var(--kb-space-4) var(--kb-space-4) 0;
+}
+
+.kb-req-doc-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kb-req-doc-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kb-space-3);
+  padding: var(--kb-space-3) var(--kb-space-4);
+  border-bottom: 1px solid var(--kb-border);
+}
+
+.kb-req-doc-item:last-child {
+  border-bottom: 0;
+}
+
+.kb-req-doc-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-3);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.kb-req-doc-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--kb-radius-control);
+  background: var(--kb-primary-subtle);
+  color: var(--kb-primary);
+}
+
+.kb-req-doc-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kb-req-doc-name {
+  color: var(--kb-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kb-req-doc-sub {
+  color: var(--kb-text-muted);
+  font-size: 12px;
+}
+
+.kb-reject-form {
+  display: grid;
+  gap: var(--kb-space-4);
+}
+
+.kb-reject-field {
+  display: grid;
+  gap: 6px;
+}
+
+.kb-reject-hint {
+  color: var(--kb-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.kb-reject-textarea {
+  width: 100%;
+  min-height: 104px;
+  padding: 10px var(--kb-space-3);
+  border: 1px solid var(--kb-border-strong);
+  border-radius: var(--kb-radius-control);
+  background: var(--kb-bg-surface);
+  color: var(--kb-text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.kb-reject-textarea:focus-visible {
+  outline: 3px solid var(--kb-focus-ring);
+  outline-offset: 2px;
+  border-color: var(--kb-primary);
+}
+
+.kb-reject-textarea[aria-invalid='true'] {
+  border-color: var(--kb-danger);
+}
+
+.kb-reject-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kb-space-2);
+}
+
+.kb-reject-error {
+  margin: 0;
+  color: var(--kb-danger);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.kb-reject-count {
+  color: var(--kb-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 600px) {
+  .kb-req-dl {
+    grid-template-columns: 1fr;
+  }
+
+  .kb-req-status-actions {
+    width: 100%;
+  }
+
+  .kb-req-status-actions .kb-btn {
+    flex: 1 1 100%;
+  }
+}

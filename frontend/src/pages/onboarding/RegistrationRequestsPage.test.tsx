@@ -229,8 +229,8 @@ describe('RegistrationRequestsPage (Module 11)', () => {
       }),
     )
 
-    const reviewButtons = screen.getAllByRole('button', { name: /Review/i })
-    expect(reviewButtons[0]).toHaveAttribute('aria-disabled', 'true')
+    const reviewLinks = screen.getAllByRole('link', { name: 'Review' })
+    expect(reviewLinks[0]).toHaveAttribute('href', '/platform/requests/req-1')
 
     await user.click(screen.getByRole('button', { name: 'Next' }))
 

@@ -519,18 +519,6 @@
   gap: 6px;
 }
 
-.kb-upcoming-pill {
-  padding: 2px 6px;
-  border-radius: var(--kb-radius-pill);
-  border: 1px solid var(--kb-border);
-  background: var(--kb-bg-subtle);
-  color: var(--kb-text-muted);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 @media (max-width: 600px) {
   .kb-filters-form {
     align-items: stretch;

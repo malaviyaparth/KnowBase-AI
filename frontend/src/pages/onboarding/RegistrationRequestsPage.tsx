@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { ClipboardList, Eye, RefreshCw, Search } from 'lucide-react'
 import type { LoginUser } from '../../api/auth.js'
 import { isUnauthorizedError, normalizeApiError } from '../../api/errors.js'
@@ -327,17 +328,13 @@ export default function RegistrationRequestsPage({
                         </td>
                         <td data-label="Actions">
                           <div className="kb-row-actions">
-                            <button
-                              type="button"
+                            <Link
                               className="kb-btn kb-btn-secondary kb-btn-sm"
-                              aria-disabled="true"
-                              title="Detailed review and approval actions are in Module 12"
-                              onClick={(event) => event.preventDefault()}
+                              to={`/platform/requests/${request.id}`}
                             >
                               <Eye size={14} aria-hidden="true" />
                               <span>Review</span>
-                              <span className="kb-upcoming-pill">Module 12</span>
-                            </button>
+                            </Link>
                           </div>
                         </td>
                       </tr>

@@ -1,4 +1,6 @@
+import axios from 'axios'
 import api from '../../api/axios.js'
+import { normalizeApiError, type NormalizedApiError } from '../../api/errors.js'
 import type { StatusTone } from '../../components/ui/StatusBadge.js'
 import {
   listCompanyRequests,
@@ -45,6 +47,118 @@ export const MAX_REGISTRATION_FILE_BYTES = 10 * 1024 * 1024
 export const COMPANY_NAME_MAX_LENGTH = 255
 export const OWNER_NAME_MAX_LENGTH = 255
 export const PHONE_MAX_LENGTH = 50
+export const REJECTION_REASON_MAX_LENGTH = 2000
+
+/**
+ * Fetch a single company registration request by ID (Admin / SuperAdmin).
+ */
+export async function getCompanyRequest(
+  accessToken: string,
+  requestId: string,
+  signal?: AbortSignal,
+): Promise<CompanyRequestItem> {
+  const { data } = await api.get<CompanyRequestItem>(
+    `/api/admin/company-requests/${encodeURIComponent(requestId)}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal,
+    },
+  )
+  return data
+}
+
+/**
+ * Approve a pending company registration request and trigger the owner activation email.
+ */
+export async function approveCompanyRequest(
+  accessToken: string,
+  requestId: string,
+): Promise<CompanyRequestItem> {
+  const { data } = await api.post<CompanyRequestItem>(
+    `/api/admin/company-requests/${encodeURIComponent(requestId)}/approve`,
+    {},
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  )
+  return data
+}
+
+/**
+ * Reject a pending company registration request with a required explanation.
+ */
+export async function rejectCompanyRequest(
+  accessToken: string,
+  requestId: string,
+  reason: string,
+): Promise<CompanyRequestItem> {
+  const { data } = await api.post<CompanyRequestItem>(
+    `/api/admin/company-requests/${encodeURIComponent(requestId)}/reject`,
+    { reason: reason.trim() },
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  )
+  return data
+}
+
+/**
+ * Resend the one-time owner activation link for an already-approved request.
+ */
+export async function resendCompanyRequestActivation(
+  accessToken: string,
+  requestId: string,
+): Promise<CompanyRequestItem> {
+  const { data } = await api.post<CompanyRequestItem>(
+    `/api/admin/company-requests/${encodeURIComponent(requestId)}/resend-activation`,
+    {},
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  )
+  return data
+}
+
+/**
+ * Download a registration PDF document as a Blob with bearer authentication.
+ */
+export async function downloadCompanyRequestDocument(
+  accessToken: string,
+  requestId: string,
+  documentId: string,
+): Promise<Blob> {
+  const { data } = await api.get<Blob>(
+    `/api/admin/company-requests/${encodeURIComponent(requestId)}/documents/${encodeURIComponent(documentId)}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      responseType: 'blob',
+    },
+  )
+  return data
+}
+
+/**
+ * Parse API errors from Axios requests that configured responseType: 'blob'.
+ */
+export async function normalizeBlobApiError(
+  error: unknown,
+  fallbackMessage = 'Unable to download document.',
+): Promise<NormalizedApiError> {
+  if (
+    axios.isAxiosError(error) &&
+    error.response &&
+    error.response.data instanceof Blob
+  ) {
+    try {
+      const rawText = await error.response.data.text()
+      const parsed = JSON.parse(rawText) as { detail?: unknown }
+      if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
+        return {
+          ...normalizeApiError(error, fallbackMessage),
+          message: parsed.detail.trim(),
+          detail: parsed.detail.trim(),
+        }
+      }
+    } catch {
+      // Non-JSON error body falls back to standard status normalization below.
+    }
+  }
+  return normalizeApiError(error, fallbackMessage)
+}
 
 export type SubmitCompanyRequestPayload = {
   companyName: string
