@@ -19,6 +19,7 @@ import SuperAdminDashboardPage from './pages/platform/SuperAdminDashboardPage.js
 import CompanyRegistrationPage from './pages/onboarding/CompanyRegistrationPage.js'
 import RegistrationRequestsPage from './pages/onboarding/RegistrationRequestsPage.js'
 import RequestDetailPage from './pages/onboarding/RequestDetailPage.js'
+import OrganizationManagementPage from './pages/platform/OrganizationManagementPage.js'
 import './App.css'
 
 export type AuthSession = LoginResponse & {
@@ -283,6 +284,25 @@ function App() {
           <Navigate to="/" replace />
         ) : session.user.role === 'SuperAdmin' || session.user.role === 'Admin' ? (
           <RequestDetailPage
+            accessToken={session.access_token}
+            user={session.user}
+            onLogout={handleLogout}
+            onSessionExpired={handleSessionExpired}
+          />
+        ) : (
+          <ForbiddenView
+            fallbackLabel={getFallbackLabel(session)}
+            onBack={() => navigate(getBackDestination(session), { replace: true })}
+            onLogout={handleLogout}
+          />
+        )}
+      />
+      <Route
+        path="/platform/organizations"
+        element={!session ? (
+          <Navigate to="/" replace />
+        ) : session.user.role === 'SuperAdmin' || session.user.role === 'Admin' ? (
+          <OrganizationManagementPage
             accessToken={session.access_token}
             user={session.user}
             onLogout={handleLogout}

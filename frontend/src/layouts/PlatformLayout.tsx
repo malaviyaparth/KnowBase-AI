@@ -66,7 +66,7 @@ const PLATFORM_NAV_ITEMS: PlatformNavItem[] = [
     to: '/platform/organizations',
     icon: Building2,
     roles: ['SuperAdmin', 'Admin'],
-    implemented: false,
+    implemented: true,
   },
 ]
 
