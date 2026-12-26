@@ -6,6 +6,7 @@ export type ApiErrorKind =
   | 'forbidden'
   | 'not_found'
   | 'conflict'
+  | 'payload_too_large'
   | 'validation'
   | 'rate_limit'
   | 'server'
@@ -86,6 +87,15 @@ export function normalizeApiError(
       status,
       kind: 'conflict',
       message: detail ?? 'This action conflicts with the current state.',
+      detail,
+    }
+  }
+
+  if (status === 413) {
+    return {
+      status,
+      kind: 'payload_too_large',
+      message: detail ?? 'Uploaded files exceed the maximum allowed size.',
       detail,
     }
   }

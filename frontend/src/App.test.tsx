@@ -542,4 +542,19 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     expect(await screen.findByRole('heading', { name: 'Account already set up' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
   })
+
+  it('navigates between login and public company registration route without authentication', async () => {
+    const user = userEvent.setup()
+    renderApp(['/'])
+
+    const registerLink = await screen.findByRole('link', { name: 'Register your company' })
+    await user.click(registerLink)
+
+    expect(await screen.findByRole('heading', { name: 'Register your company' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/company-registration')
+
+    await user.click(screen.getByRole('link', { name: 'Back to sign in' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
+  })
 })

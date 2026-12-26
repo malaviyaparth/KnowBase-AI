@@ -1,24 +1,3 @@
-.kb-skip-link {
-  position: fixed;
-  top: var(--kb-space-3);
-  left: var(--kb-space-3);
-  z-index: 100;
-  padding: 10px 14px;
-  border-radius: var(--kb-radius-control);
-  background: var(--kb-primary);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-  transform: translateY(-200%);
-}
-
-.kb-skip-link:focus-visible {
-  transform: translateY(0);
-  outline: 3px solid var(--kb-focus-ring);
-  outline-offset: 2px;
-}
-
 .platform-shell {
   min-height: 100vh;
   min-height: 100svh;

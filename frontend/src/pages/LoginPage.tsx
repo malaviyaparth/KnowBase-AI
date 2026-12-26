@@ -222,6 +222,12 @@ function LoginPage({ onAuthenticated, onNavigateToProfile, onSelectOrganization,
                   {isSubmitting ? <><LoaderCircle size={17} className="loading-icon" aria-hidden="true" /> Signing in…</> : <><LockKeyhole size={16} aria-hidden="true" /> Sign in</>}
                 </button>
               </form>
+              <p className="auth-register-prompt">
+                New organization?{' '}
+                <Link className="text-link" to="/company-registration">
+                  Register your company
+                </Link>
+              </p>
             </>
           )}
         </div>

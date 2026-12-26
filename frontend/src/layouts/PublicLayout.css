@@ -1,0 +1,135 @@
+.kb-public-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--kb-space-8);
+  background: var(--kb-bg-canvas);
+  color: var(--kb-text-primary);
+}
+
+.kb-public-header {
+  width: min(100%, 1040px);
+  min-height: 72px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kb-space-3);
+  margin: 0 auto;
+  border-bottom: 1px solid var(--kb-border);
+}
+
+.kb-public-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--kb-text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.kb-public-brand:focus-visible {
+  outline: 3px solid var(--kb-focus-ring);
+  outline-offset: 3px;
+  border-radius: var(--kb-radius-control);
+}
+
+.kb-public-brand-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--kb-primary);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.kb-public-header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-3);
+}
+
+.kb-public-secure {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--kb-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.kb-public-secure svg {
+  color: var(--kb-primary);
+}
+
+.kb-public-main {
+  width: 100%;
+  flex: 1 0 auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: var(--kb-space-10) 0 var(--kb-space-12);
+}
+
+.kb-public-main:focus {
+  outline: none;
+}
+
+.kb-public-panel {
+  width: 100%;
+  padding: var(--kb-space-8);
+  border: 1px solid var(--kb-border);
+  border-radius: var(--kb-radius-dialog);
+  background: var(--kb-bg-surface);
+  box-shadow: var(--kb-shadow-sm);
+}
+
+.kb-public-panel.is-narrow {
+  max-width: 480px;
+}
+
+.kb-public-panel.is-medium {
+  max-width: 640px;
+}
+
+.kb-public-footer {
+  padding: var(--kb-space-4) 0 var(--kb-space-6);
+  text-align: center;
+  color: var(--kb-text-muted);
+  font-size: 12px;
+}
+
+.kb-public-footer p {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .kb-public-shell {
+    padding: 0 var(--kb-space-4);
+  }
+
+  .kb-public-header {
+    min-height: 64px;
+  }
+
+  .kb-public-main {
+    padding: var(--kb-space-6) 0 var(--kb-space-8);
+  }
+
+  .kb-public-panel {
+    padding: var(--kb-space-4);
+  }
+}
+
+@media (forced-colors: active) {
+  .kb-public-panel {
+    border: 1px solid CanvasText;
+  }
+}

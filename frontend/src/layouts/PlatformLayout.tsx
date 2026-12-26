@@ -12,6 +12,8 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import '../styles/tokens.css'
+import '../components/ui/ui.css'
 import './PlatformLayout.css'
 
 export type PlatformRole = 'SuperAdmin' | 'Admin'

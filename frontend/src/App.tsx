@@ -16,6 +16,7 @@ import ProfilePage from './pages/ProfilePage.js'
 import AdminDashboardPage from './pages/platform/AdminDashboardPage.js'
 import AdminManagementPage from './pages/platform/AdminManagementPage.js'
 import SuperAdminDashboardPage from './pages/platform/SuperAdminDashboardPage.js'
+import CompanyRegistrationPage from './pages/onboarding/CompanyRegistrationPage.js'
 import './App.css'
 
 export type AuthSession = LoginResponse & {
@@ -172,6 +173,10 @@ function App() {
         )}
       />
       <Route path="/login" element={<Navigate to="/" replace />} />
+      <Route
+        path="/company-registration"
+        element={<CompanyRegistrationPage />}
+      />
       <Route
         path="/activate"
         element={(
