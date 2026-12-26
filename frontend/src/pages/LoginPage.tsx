@@ -1,14 +1,19 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import axios from 'axios'
-import { AlertCircle, BookOpen, Check, Eye, EyeOff, LockKeyhole, LoaderCircle, UserRound } from 'lucide-react'
-import { login, type LoginResponse } from '../api/auth.js'
+import { AlertCircle, BookOpen, Building2, Check, Eye, EyeOff, LockKeyhole, LoaderCircle, UserRound } from 'lucide-react'
+import { login, type LoginMembership, type LoginResponse } from '../api/auth.js'
+
+type LoginSession = LoginResponse & {
+  selectedMembership?: LoginMembership | null
+}
 
 type LoginPageProps = {
   onAuthenticated: (session: LoginResponse) => void
-  onForgotPassword: () => void
   onNavigateToProfile: () => void
+  onSelectOrganization: () => void
   notice: string
-  session: LoginResponse | null
+  session: LoginSession | null
 }
 
 type LoginFields = {
@@ -60,12 +65,16 @@ function validate(fields: LoginFields): FieldErrors {
   return errors
 }
 
-function LoginPage({ onAuthenticated, onForgotPassword, onNavigateToProfile, notice, session }: LoginPageProps) {
+function LoginPage({ onAuthenticated, onNavigateToProfile, onSelectOrganization, notice, session }: LoginPageProps) {
   const [fields, setFields] = useState<LoginFields>({ identifier: '', password: '' })
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState('')
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  useEffect(() => {
+    document.title = 'Sign in · KnowBase AI'
+  }, [])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -97,15 +106,16 @@ function LoginPage({ onAuthenticated, onForgotPassword, onNavigateToProfile, not
   }
 
   const isMultiOrganization = (session?.memberships.length ?? 0) > 1
+  const selectedMembership = session?.selectedMembership ?? null
 
   return (
     <main className="auth-shell">
       <section className="auth-panel" aria-labelledby="login-title">
         <div className="auth-panel-inner">
-          <a className="brand" href="/" aria-label="KnowBase AI home">
+          <Link className="brand" to="/" aria-label="KnowBase AI home">
             <span className="brand-mark" aria-hidden="true"><BookOpen size={19} strokeWidth={2.1} /></span>
             <span>KnowBase AI</span>
-          </a>
+          </Link>
 
           {notice && !session && <div className="profile-success login-notice" role="status"><Check size={17} aria-hidden="true" /><span>{notice}</span></div>}
 
@@ -115,16 +125,27 @@ function LoginPage({ onAuthenticated, onForgotPassword, onNavigateToProfile, not
               <p className="success-copy">Welcome, {session.user.full_name}. Your sign-in was verified.</p>
               {isMultiOrganization ? (
                 <p className="success-detail">
-                  Your account has access to {session.memberships.length} organizations. Organization selection is the next step, but that page and route are not available in this frontend yet. Your sign-in is held in memory until this tab is reloaded.
+                  {selectedMembership
+                    ? `Active workspace: ${selectedMembership.name} (${selectedMembership.role}).`
+                    : `Your account has access to ${session.memberships.length} organizations. Select an organization workspace to continue.`}
                 </p>
               ) : (
                 <p className="success-detail">
-                  Your session is held in memory for this tab. The post-login dashboard is not part of this module.
+                  {selectedMembership
+                    ? `Active workspace: ${selectedMembership.name} (${selectedMembership.role}). The post-login dashboard is not part of this module.`
+                    : 'Your session is held in memory for this tab. The post-login dashboard is not part of this module.'}
                 </p>
               )}
-              <button className="secondary-text-button login-profile-link" type="button" onClick={onNavigateToProfile}>
-                <UserRound size={16} aria-hidden="true" /> View My Profile
-              </button>
+              <div className="login-session-actions">
+                {isMultiOrganization && (
+                  <button className="secondary-text-button login-profile-link" type="button" onClick={onSelectOrganization}>
+                    <Building2 size={16} aria-hidden="true" /> {selectedMembership ? 'Switch organization' : 'Select organization'}
+                  </button>
+                )}
+                <button className="secondary-text-button login-profile-link" type="button" onClick={onNavigateToProfile}>
+                  <UserRound size={16} aria-hidden="true" /> View My Profile
+                </button>
+              </div>
             </section>
           ) : (
             <>
@@ -192,13 +213,9 @@ function LoginPage({ onAuthenticated, onForgotPassword, onNavigateToProfile, not
                 </div>
 
                 <div className="form-meta">
-                  <a
-                    className="text-link"
-                    href="/forgot-password"
-                    onClick={(event) => { event.preventDefault(); onForgotPassword() }}
-                  >
+                  <Link className="text-link" to="/forgot-password">
                     Forgot password?
-                  </a>
+                  </Link>
                 </div>
 
                 <button className="primary-button" type="submit" disabled={isSubmitting}>

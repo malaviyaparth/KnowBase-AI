@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { LoginMembership, LoginResponse, SelectOrganizationResponse } from './api/auth.js'
+import { useCallback, useState } from 'react'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import type {
+  CurrentUserResponse,
+  LoginMembership,
+  LoginResponse,
+  SelectOrganizationResponse,
+} from './api/auth.js'
 import ActivationPage from './pages/ActivationPage.js'
 import LoginPage from './pages/LoginPage.js'
 import OrganizationSelectionPage from './pages/OrganizationSelectionPage.js'
@@ -8,32 +14,14 @@ import ResetPasswordPage from './pages/ResetPasswordPage.js'
 import ProfilePage from './pages/ProfilePage.js'
 import './App.css'
 
-type AuthSession = LoginResponse & {
+export type AuthSession = LoginResponse & {
   selectedMembership: LoginMembership | null
 }
 
 function App() {
   const [session, setSession] = useState<AuthSession | null>(null)
-  const [path, setPath] = useState(window.location.pathname)
   const [loginNotice, setLoginNotice] = useState('')
-
-  useEffect(() => {
-    const handlePopState = () => setPath(window.location.pathname)
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
-
-  useEffect(() => {
-    if ((path === '/select-organization' || path === '/profile') && !session) {
-      window.history.replaceState({}, '', '/')
-    }
-  }, [path, session])
-
-  const navigate = useCallback((nextPath: string, replace = false) => {
-    if (replace) window.history.replaceState({}, '', nextPath)
-    else window.history.pushState({}, '', nextPath)
-    setPath(nextPath)
-  }, [])
+  const navigate = useNavigate()
 
   const handleAuthenticated = (loginResponse: LoginResponse) => {
     setLoginNotice('')
@@ -54,87 +42,105 @@ function App() {
     } : current)
   }
 
+  const handleProfileUpdated = useCallback((updatedUser: CurrentUserResponse) => {
+    setSession((current) => current ? { ...current, user: updatedUser } : current)
+  }, [])
+
   const handleLogout = useCallback(() => {
     setSession(null)
-    navigate('/', true)
+    navigate('/', { replace: true })
   }, [navigate])
 
   const handleActivationLoginNavigation = useCallback(() => {
     setSession(null)
-    navigate('/', true)
+    navigate('/', { replace: true })
   }, [navigate])
 
   const handleSessionExpired = useCallback(() => {
     setSession(null)
     setLoginNotice('Your session has expired. Please sign in again.')
-    navigate('/', true)
+    navigate('/', { replace: true })
   }, [navigate])
 
   const handlePasswordChanged = useCallback((detail: string) => {
     setSession(null)
     setLoginNotice(`${detail} Please sign in with your new password.`)
-    navigate('/', true)
+    navigate('/', { replace: true })
   }, [navigate])
 
-  const handleLoginNavigation = useCallback(() => navigate('/profile'), [navigate])
+  const handleNavigateToProfile = useCallback(() => navigate('/profile'), [navigate])
 
-  const handleResetPasswordNavigation = (token: string) => {
-    navigate(`/reset-password#token=${encodeURIComponent(token)}`, true)
-  }
+  const handleNavigateToSelectOrg = useCallback(() => navigate('/select-organization'), [navigate])
 
-  if (path === '/activate') {
-    return (
-      <ActivationPage
-        onNavigateToLogin={handleActivationLoginNavigation}
-        onNavigateToResetPassword={handleResetPasswordNavigation}
-      />
-    )
-  }
-
-  if (path === '/forgot-password') {
-    return <ForgotPasswordPage onNavigateToLogin={handleActivationLoginNavigation} />
-  }
-
-  if (path === '/reset-password') {
-    return (
-      <ResetPasswordPage
-        onNavigateToLogin={handleActivationLoginNavigation}
-        onNavigateToForgotPassword={() => navigate('/forgot-password')}
-      />
-    )
-  }
-
-  if (path === '/profile' && session) {
-    return (
-      <ProfilePage
-        accessToken={session.access_token}
-        onLogout={handleLogout}
-        onSessionExpired={handleSessionExpired}
-        onPasswordChanged={handlePasswordChanged}
-      />
-    )
-  }
-
-  if (path === '/select-organization' && session && session.memberships.length > 1) {
-    return (
-      <OrganizationSelectionPage
-        session={session}
-        selectedMembership={session.selectedMembership}
-        onSelected={handleOrganizationSelected}
-        onLogout={handleLogout}
-        onProfile={handleLoginNavigation}
-      />
-    )
-  }
+  const handleResetPasswordNavigation = useCallback((token: string) => {
+    navigate('/reset-password', { replace: true, state: { resetToken: token } })
+  }, [navigate])
 
   return (
-    <LoginPage
-      onAuthenticated={handleAuthenticated}
-      onForgotPassword={() => navigate('/forgot-password')}
-      onNavigateToProfile={handleLoginNavigation}
-      notice={loginNotice}
-      session={session}
-    />
+    <Routes>
+      <Route
+        path="/"
+        element={(
+          <LoginPage
+            onAuthenticated={handleAuthenticated}
+            onNavigateToProfile={handleNavigateToProfile}
+            onSelectOrganization={handleNavigateToSelectOrg}
+            notice={loginNotice}
+            session={session}
+          />
+        )}
+      />
+      <Route path="/login" element={<Navigate to="/" replace />} />
+      <Route
+        path="/activate"
+        element={(
+          <ActivationPage
+            onNavigateToLogin={handleActivationLoginNavigation}
+            onNavigateToResetPassword={handleResetPasswordNavigation}
+          />
+        )}
+      />
+      <Route
+        path="/forgot-password"
+        element={<ForgotPasswordPage onNavigateToLogin={handleActivationLoginNavigation} />}
+      />
+      <Route
+        path="/reset-password"
+        element={(
+          <ResetPasswordPage
+            onNavigateToLogin={handleActivationLoginNavigation}
+            onNavigateToForgotPassword={() => navigate('/forgot-password')}
+          />
+        )}
+      />
+      <Route
+        path="/profile"
+        element={session ? (
+          <ProfilePage
+            accessToken={session.access_token}
+            selectedMembership={session.selectedMembership}
+            onBack={() => navigate(session.memberships.length > 1 && !session.selectedMembership ? '/select-organization' : '/')}
+            onLogout={handleLogout}
+            onSessionExpired={handleSessionExpired}
+            onPasswordChanged={handlePasswordChanged}
+            onProfileUpdated={handleProfileUpdated}
+          />
+        ) : <Navigate to="/" replace />}
+      />
+      <Route
+        path="/select-organization"
+        element={session && session.memberships.length > 1 ? (
+          <OrganizationSelectionPage
+            session={session}
+            selectedMembership={session.selectedMembership}
+            onSelected={handleOrganizationSelected}
+            onLogout={handleLogout}
+            onProfile={handleNavigateToProfile}
+          />
+        ) : <Navigate to="/" replace />}
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 

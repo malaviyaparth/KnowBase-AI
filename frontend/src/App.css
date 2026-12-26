@@ -253,17 +253,27 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   margin: 0 auto;
   border-bottom: 1px solid #e2e8f0;
+}
+
+.org-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .org-logout,
 .org-back-link,
 .org-empty-action {
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  padding: 0 10px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
   color: #475569;
   cursor: pointer;
@@ -272,6 +282,8 @@
   font-weight: 600;
   text-decoration: none;
 }
+
+.org-logout:hover { background: #f1f5f9; color: #3730a3; }
 
 .org-logout:hover,
 .org-back-link:hover,
@@ -436,6 +448,12 @@
 .org-empty-state p,
 .org-complete-state p { margin: 0; color: #64748b; font-size: 13px; line-height: 1.55; }
 .org-follow-up { margin-top: 10px !important; }
+.org-complete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 14px;
+}
 .org-empty-action { margin: 20px auto 0; display: flex; color: #4338ca; }
 .org-selection-footer {
   padding: 20px 0 24px;
@@ -510,8 +528,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   margin: 0 auto;
   border-bottom: 1px solid #e2e8f0;
+}
+.profile-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .profile-logout {
   min-height: 44px;
@@ -530,6 +554,11 @@
 }
 .profile-logout:hover { background: #f1f5f9; color: #3730a3; }
 .profile-logout:focus-visible { outline: 3px solid rgb(99 102 241 / 40%); outline-offset: 2px; }
+.profile-error-box {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
 .profile-content { width: min(100%, 760px); margin: 0 auto; padding: 48px 0 60px; }
 .profile-page-heading { margin-bottom: 28px; }
 .profile-page-heading .org-selection-title { font-size: clamp(27px, 4vw, 32px); }
@@ -588,7 +617,13 @@
 .profile-section > .profile-success,
 .profile-section > .form-error { margin-bottom: 17px; }
 .login-notice { margin: 26px 0 -24px; }
-.login-profile-link { margin-top: 18px; }
+.login-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 18px;
+}
+.login-profile-link { margin-top: 0; }
 
 @media (max-width: 900px) {
   .auth-shell { grid-template-columns: 1fr; }
@@ -607,8 +642,23 @@
   .org-selection-header { min-height: 66px; }
   .org-selection-content { padding: 42px 0 50px; }
   .org-selection-intro { margin-bottom: 24px; }
-  .org-logout { min-height: 44px; }
-  .org-logout span { display: none; }
+  .org-logout {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .org-logout span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
   .org-option { min-height: 72px; gap: 11px; padding: 12px; }
   .org-avatar { width: 40px; height: 40px; flex-basis: 40px; }
 }

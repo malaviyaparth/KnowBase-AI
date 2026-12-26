@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import axios from 'axios'
 import { AlertCircle, ArrowLeft, Building2, Check, LoaderCircle, LogOut, UserRound } from 'lucide-react'
-import { selectOrganization, type LoginMembership, type SelectOrganizationResponse } from '../api/auth.js'
-import type { LoginResponse } from '../api/auth.js'
+import { selectOrganization, type LoginMembership, type LoginResponse, type SelectOrganizationResponse } from '../api/auth.js'
 
 type OrganizationSelectionPageProps = {
   session: LoginResponse
@@ -43,16 +43,21 @@ function getSelectionError(error: unknown): string {
 
 function OrganizationSelectionPage({ session, selectedMembership, onSelected, onLogout, onProfile }: OrganizationSelectionPageProps) {
   const [selectedOrganizationId, setSelectedOrganizationId] = useState(selectedMembership?.organization_id ?? '')
+  const [hasCompleted, setHasCompleted] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [isExpired, setIsExpired] = useState(false)
   const [hasSelectionError, setHasSelectionError] = useState(false)
 
+  useEffect(() => {
+    document.title = 'Select organization · KnowBase AI'
+  }, [])
+
   const memberships = session.memberships
   const selectedOrganization = memberships.find((membership) => membership.organization_id === selectedOrganizationId)
 
   const handleContinue = async () => {
-    if (!selectedOrganization || isSubmitting || selectedMembership) return
+    if (!selectedOrganization || isSubmitting || hasCompleted) return
 
     setIsSubmitting(true)
     setError('')
@@ -60,6 +65,7 @@ function OrganizationSelectionPage({ session, selectedMembership, onSelected, on
     try {
       const result = await selectOrganization(selectedOrganization.organization_id, session.access_token)
       onSelected(result)
+      setHasCompleted(true)
     } catch (requestError: unknown) {
       setError(getSelectionError(requestError))
       setHasSelectionError(true)
@@ -71,23 +77,25 @@ function OrganizationSelectionPage({ session, selectedMembership, onSelected, on
     }
   }
 
-  const isComplete = Boolean(selectedMembership)
+  const isComplete = hasCompleted && Boolean(selectedMembership)
 
   return (
     <main className="org-selection-shell">
       <header className="org-selection-header">
-        <a className="brand" href="/" aria-label="KnowBase AI sign in">
+        <Link className="brand" to="/" aria-label="KnowBase AI home">
           <span className="brand-mark" aria-hidden="true"><Building2 size={18} strokeWidth={2} /></span>
           <span>KnowBase AI</span>
-        </a>
-        <button className="org-logout" type="button" onClick={onLogout}>
-          <LogOut size={16} aria-hidden="true" />
-          <span>Back to sign in</span>
-        </button>
-        <button className="org-logout" type="button" onClick={onProfile} aria-label="View My Profile">
-          <UserRound size={16} aria-hidden="true" />
-          <span>My Profile</span>
-        </button>
+        </Link>
+        <div className="org-header-actions">
+          <button className="org-logout" type="button" onClick={onProfile} aria-label="My Profile">
+            <UserRound size={16} aria-hidden="true" />
+            <span>My Profile</span>
+          </button>
+          <button className="org-logout" type="button" onClick={onLogout} aria-label="Back to sign in">
+            <LogOut size={16} aria-hidden="true" />
+            <span>Back to sign in</span>
+          </button>
+        </div>
       </header>
 
       <section className="org-selection-content" aria-labelledby="org-selection-title">
@@ -123,6 +131,14 @@ function OrganizationSelectionPage({ session, selectedMembership, onSelected, on
               <h2>{selectedMembership.name}</h2>
               <p>Signed in with {selectedMembership.role} access.</p>
               <p className="org-follow-up">Organization selection is complete. The company workspace destination is not implemented in this frontend yet.</p>
+              <div className="org-complete-actions">
+                <button className="secondary-text-button" type="button" onClick={onProfile}>
+                  <UserRound size={15} aria-hidden="true" /> View My Profile
+                </button>
+                <button className="secondary-text-button" type="button" onClick={() => setHasCompleted(false)}>
+                  Switch organization
+                </button>
+              </div>
             </div>
           </div>
         ) : (

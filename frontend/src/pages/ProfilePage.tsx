@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import axios from 'axios'
-import { AlertCircle, BookOpen, CheckCircle2, Eye, EyeOff, LoaderCircle, LockKeyhole, LogOut, Pencil, Save, UserRound, X } from 'lucide-react'
-import { changePassword, getCurrentUser, updateProfile, type CurrentUserResponse } from '../api/auth.js'
+import { AlertCircle, ArrowLeft, BookOpen, CheckCircle2, Eye, EyeOff, LoaderCircle, LockKeyhole, LogOut, Pencil, RefreshCw, Save, UserRound, X } from 'lucide-react'
+import { changePassword, getCurrentUser, updateProfile, type CurrentUserResponse, type LoginMembership } from '../api/auth.js'
+import { getApiDetail, isStrongPassword, PASSWORD_POLICY } from '../api/passwordPolicy.js'
 
 type ProfilePageProps = {
   accessToken: string
+  selectedMembership: LoginMembership | null
+  onBack: () => void
   onLogout: () => void
   onSessionExpired: () => void
   onPasswordChanged: (detail: string) => void
+  onProfileUpdated: (user: CurrentUserResponse) => void
 }
 
 type PasswordFields = {
@@ -18,21 +23,12 @@ type PasswordFields = {
 
 type PasswordFieldErrors = Partial<Record<keyof PasswordFields, string>>
 
-const PASSWORD_POLICY = 'At least 8 characters, including uppercase and lowercase letters, a number, and a special character. Maximum 72 UTF-8 bytes.'
-
 function validatePasswordFields(fields: PasswordFields): PasswordFieldErrors {
   const errors: PasswordFieldErrors = {}
   if (!fields.currentPassword) errors.currentPassword = 'Enter your current password.'
   if (!fields.newPassword) {
     errors.newPassword = 'Enter a new password.'
-  } else if (
-    new TextEncoder().encode(fields.newPassword).length > 72 ||
-    [...fields.newPassword].length < 8 ||
-    !/[A-Z]/.test(fields.newPassword) ||
-    !/[a-z]/.test(fields.newPassword) ||
-    !/[0-9]/.test(fields.newPassword) ||
-    !/[^A-Za-z0-9]/.test(fields.newPassword)
-  ) {
+  } else if (!isStrongPassword(fields.newPassword)) {
     errors.newPassword = PASSWORD_POLICY
   } else if (fields.newPassword === fields.currentPassword) {
     errors.newPassword = 'Your new password must be different from your current password.'
@@ -45,13 +41,15 @@ function validatePasswordFields(fields: PasswordFields): PasswordFieldErrors {
   return errors
 }
 
-function getApiDetail(error: unknown): string | undefined {
-  if (!axios.isAxiosError(error)) return undefined
-  const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
-  return typeof detail === 'string' ? detail : undefined
-}
-
-function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChanged }: ProfilePageProps) {
+function ProfilePage({
+  accessToken,
+  selectedMembership,
+  onBack,
+  onLogout,
+  onSessionExpired,
+  onPasswordChanged,
+  onProfileUpdated,
+}: ProfilePageProps) {
   const [profile, setProfile] = useState<CurrentUserResponse | null>(null)
   const [isEditingProfile, setIsEditingProfile] = useState(false)
   const [fullName, setFullName] = useState('')
@@ -60,18 +58,24 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [reloadCount, setReloadCount] = useState(0)
   const [fields, setFields] = useState<PasswordFields>({ currentPassword: '', newPassword: '', confirmPassword: '' })
   const [errors, setErrors] = useState<PasswordFieldErrors>({})
   const [passwordError, setPasswordError] = useState('')
-  const [passwordSuccess, setPasswordSuccess] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [visibleFields, setVisibleFields] = useState({ current: false, next: false, confirm: false })
   const submitLock = useRef(false)
 
   useEffect(() => {
+    document.title = 'My Profile · KnowBase AI'
+  }, [])
+
+  useEffect(() => {
     let active = true
     getCurrentUser(accessToken)
-      .then((user) => { if (active) setProfile(user) })
+      .then((user) => {
+        if (active) setProfile(user)
+      })
       .catch((error: unknown) => {
         if (!active) return
         if (axios.isAxiosError(error) && error.response?.status === 401) {
@@ -84,15 +88,22 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
             ? 'KnowBase AI is temporarily unavailable. Please try again shortly.'
             : 'We couldn’t load your profile. Please try again.')
       })
-      .finally(() => { if (active) setIsLoading(false) })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
     return () => { active = false }
-  }, [accessToken, onSessionExpired])
+  }, [accessToken, onSessionExpired, reloadCount])
+
+  const retryLoadProfile = () => {
+    setIsLoading(true)
+    setLoadError('')
+    setReloadCount((count) => count + 1)
+  }
 
   const updateField = (key: keyof PasswordFields, value: string) => {
     setFields((current) => ({ ...current, [key]: value }))
     setErrors((current) => ({ ...current, [key]: undefined }))
     setPasswordError('')
-    setPasswordSuccess('')
   }
 
   const submitPasswordChange = async (event: FormEvent<HTMLFormElement>) => {
@@ -102,7 +113,6 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
     const nextErrors = validatePasswordFields(fields)
     setErrors(nextErrors)
     setPasswordError('')
-    setPasswordSuccess('')
     if (Object.keys(nextErrors).length > 0) return
 
     submitLock.current = true
@@ -113,7 +123,6 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
         new_password: fields.newPassword,
       }, accessToken)
       setFields({ currentPassword: '', newPassword: '', confirmPassword: '' })
-      setPasswordSuccess(result.detail)
       onPasswordChanged(result.detail)
     } catch (error: unknown) {
       if (axios.isAxiosError(error) && error.response?.status === 401) {
@@ -168,6 +177,7 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
       const updatedProfile = await updateProfile({ full_name: cleanName }, accessToken)
       setProfile(updatedProfile)
       setFullName(updatedProfile.full_name)
+      onProfileUpdated(updatedProfile)
       setIsEditingProfile(false)
       setProfileSuccess('Your profile has been updated.')
     } catch (error: unknown) {
@@ -232,14 +242,23 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
     )
   }
 
+  const effectiveRole = profile?.role ?? selectedMembership?.role ?? null
+
   return (
     <main className="profile-shell">
       <header className="profile-header">
-        <a className="brand" href="/" aria-label="KnowBase AI home">
+        <Link className="brand" to="/" aria-label="KnowBase AI home">
           <span className="brand-mark" aria-hidden="true"><BookOpen size={19} strokeWidth={2.1} /></span>
           <span>KnowBase AI</span>
-        </a>
-        <button className="profile-logout" type="button" onClick={onLogout}><LogOut size={16} aria-hidden="true" /> Sign out</button>
+        </Link>
+        <div className="profile-header-actions">
+          <button className="profile-logout" type="button" onClick={onBack}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back
+          </button>
+          <button className="profile-logout" type="button" onClick={onLogout}>
+            <LogOut size={16} aria-hidden="true" /> Sign out
+          </button>
+        </div>
       </header>
 
       <section className="profile-content" aria-labelledby="profile-title">
@@ -258,7 +277,12 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
           {isLoading ? (
             <div className="profile-loading" role="status"><LoaderCircle size={18} className="loading-icon" aria-hidden="true" /> Loading profile…</div>
           ) : loadError ? (
-            <div className="form-error" role="alert"><AlertCircle size={17} aria-hidden="true" /><span>{loadError}</span></div>
+            <div className="profile-error-box">
+              <div className="form-error" role="alert"><AlertCircle size={17} aria-hidden="true" /><span>{loadError}</span></div>
+              <button className="secondary-text-button" type="button" onClick={retryLoadProfile}>
+                <RefreshCw size={15} aria-hidden="true" /> Try again
+              </button>
+            </div>
           ) : profile ? (
             <>
               {profileSuccess && <div className="profile-success" role="status"><CheckCircle2 size={18} aria-hidden="true" /><span>{profileSuccess}</span></div>}
@@ -300,13 +324,18 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
                       <div><dt>Full name</dt><dd>{profile.full_name || 'Not provided'}</dd></div>
                       <div><dt>Email address</dt><dd>{profile.email || 'Not provided'}</dd></div>
                       <div><dt>Username</dt><dd>{profile.username || 'Not provided'}</dd></div>
-                      {profile.role && <div><dt>Role</dt><dd>{profile.role}</dd></div>}
+                      {effectiveRole && <div><dt>Role</dt><dd>{effectiveRole}</dd></div>}
+                      {selectedMembership && <div><dt>Organization</dt><dd>{selectedMembership.name}</dd></div>}
                     </dl>
                     <button className="secondary-text-button profile-edit-button" type="button" onClick={startProfileEdit}>
                       <Pencil size={15} aria-hidden="true" /> Edit name
                     </button>
                   </div>
-                  <p className="profile-readonly-note">You can update your full name. Email address, username, and role are read-only.</p>
+                  <p className="profile-readonly-note">
+                    {selectedMembership
+                      ? 'You can update your full name. Email address, username, role, and organization are read-only.'
+                      : 'You can update your full name. Email address, username, and role are read-only.'}
+                  </p>
                 </>
               )}
             </>
@@ -321,7 +350,6 @@ function ProfilePage({ accessToken, onLogout, onSessionExpired, onPasswordChange
             <div><h2 id="change-password-title">Change password</h2><p>Use your current password to set a new one.</p></div>
           </div>
 
-          {passwordSuccess && <div className="profile-success" role="status"><CheckCircle2 size={18} aria-hidden="true" /><span>{passwordSuccess} You’ve been signed out because this change invalidates your current session. Sign in with your new password.</span></div>}
           {passwordError && <div className="form-error" role="alert"><AlertCircle size={17} aria-hidden="true" /><span>{passwordError}</span></div>}
 
           <form className="profile-password-form" onSubmit={submitPasswordChange} noValidate>

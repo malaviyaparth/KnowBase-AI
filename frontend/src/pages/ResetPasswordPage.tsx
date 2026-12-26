@@ -1,7 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { AlertCircle, ArrowLeft, BookOpen, CheckCircle2, Eye, EyeOff, LoaderCircle, LockKeyhole } from 'lucide-react'
 import { resetPassword } from '../api/auth.js'
+import { getApiDetail, isStrongPassword, PASSWORD_POLICY } from '../api/passwordPolicy.js'
 
 type ResetPasswordPageProps = {
   onNavigateToLogin: () => void
@@ -17,27 +19,12 @@ type ResetFieldErrors = Partial<Record<keyof ResetFields, string>>
 
 type ResetPageState = 'form' | 'submitting' | 'success' | 'invalid' | 'unavailable'
 
-const PASSWORD_POLICY = 'Use at least 8 characters with an uppercase letter, a lowercase letter, a number, and a special character. Passwords may not exceed 72 UTF-8 bytes.'
-
-function getResetToken(): string {
-  return new URLSearchParams(window.location.hash.slice(1)).get('token')?.trim() ?? ''
-}
-
-function isValidPassword(password: string): boolean {
-  return (
-    new TextEncoder().encode(password).length <= 72 &&
-    [...password].length >= 8 &&
-    /[A-Z]/.test(password) &&
-    /[a-z]/.test(password) &&
-    /[0-9]/.test(password) &&
-    /[^A-Za-z0-9]/.test(password)
-  )
-}
-
-function clearResetTokenFromUrl(): void {
-  if (window.location.hash) {
-    window.history.replaceState({}, '', window.location.pathname + window.location.search)
+function readInitialResetToken(state: unknown, hash: string): string {
+  const stateToken = (state as { resetToken?: unknown } | null)?.resetToken
+  if (typeof stateToken === 'string' && stateToken.trim()) {
+    return stateToken.trim()
   }
+  return new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash).get('token')?.trim() ?? ''
 }
 
 function getRequestError(error: unknown): { state: ResetPageState; message: string; passwordError?: string } {
@@ -51,11 +38,11 @@ function getRequestError(error: unknown): { state: ResetPageState; message: stri
     return { state: 'invalid', message: 'This reset link is invalid, expired, or has already been used. Request a new password-reset link to continue.' }
   }
   if (error.response.status === 422) {
-    const detail = (error.response.data as { detail?: unknown } | undefined)?.detail
+    const detail = getApiDetail(error)
     return {
       state: 'form',
       message: 'Please review the password requirements and try again.',
-      passwordError: typeof detail === 'string' ? detail : PASSWORD_POLICY,
+      passwordError: detail ?? PASSWORD_POLICY,
     }
   }
   if (error.response.status === 403) {
@@ -71,7 +58,7 @@ function validateFields(fields: ResetFields): ResetFieldErrors {
   const errors: ResetFieldErrors = {}
   if (!fields.newPassword) {
     errors.newPassword = 'Enter a new password.'
-  } else if (!isValidPassword(fields.newPassword)) {
+  } else if (!isStrongPassword(fields.newPassword)) {
     errors.newPassword = PASSWORD_POLICY
   }
   if (!fields.confirmPassword) {
@@ -83,7 +70,9 @@ function validateFields(fields: ResetFields): ResetFieldErrors {
 }
 
 function ResetPasswordPage({ onNavigateToLogin, onNavigateToForgotPassword }: ResetPasswordPageProps) {
-  const [token] = useState(getResetToken)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [token] = useState(() => readInitialResetToken(location.state, location.hash))
   const [fields, setFields] = useState<ResetFields>({ newPassword: '', confirmPassword: '' })
   const [errors, setErrors] = useState<ResetFieldErrors>({})
   const [message, setMessage] = useState('')
@@ -91,6 +80,16 @@ function ResetPasswordPage({ onNavigateToLogin, onNavigateToForgotPassword }: Re
   const [isNewPasswordVisible, setIsNewPasswordVisible] = useState(false)
   const [isConfirmPasswordVisible, setIsConfirmPasswordVisible] = useState(false)
   const submissionLock = useRef(false)
+
+  useEffect(() => {
+    document.title = 'Reset password · KnowBase AI'
+  }, [])
+
+  useEffect(() => {
+    if (location.hash) {
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: location.state })
+    }
+  }, [location.hash, location.pathname, location.search, location.state, navigate])
 
   const isSubmitting = state === 'submitting'
 
@@ -114,7 +113,6 @@ function ResetPasswordPage({ onNavigateToLogin, onNavigateToForgotPassword }: Re
     setState('submitting')
     try {
       await resetPassword({ token, new_password: fields.newPassword })
-      clearResetTokenFromUrl()
       setFields({ newPassword: '', confirmPassword: '' })
       setState('success')
     } catch (error: unknown) {
@@ -123,7 +121,6 @@ function ResetPasswordPage({ onNavigateToLogin, onNavigateToForgotPassword }: Re
       if (result.passwordError) {
         setErrors((current) => ({ ...current, newPassword: result.passwordError }))
       }
-      if (result.state === 'invalid') clearResetTokenFromUrl()
       setState(result.state)
     } finally {
       submissionLock.current = false
@@ -134,10 +131,10 @@ function ResetPasswordPage({ onNavigateToLogin, onNavigateToForgotPassword }: Re
     <main className="auth-shell">
       <section className="auth-panel" aria-labelledby="reset-password-title">
         <div className="auth-panel-inner">
-          <a className="brand" href="/" onClick={(event) => { event.preventDefault(); onNavigateToLogin() }} aria-label="KnowBase AI sign in">
+          <Link className="brand" to="/" onClick={onNavigateToLogin} aria-label="KnowBase AI sign in">
             <span className="brand-mark" aria-hidden="true"><BookOpen size={19} strokeWidth={2.1} /></span>
             <span>KnowBase AI</span>
-          </a>
+          </Link>
 
           {state === 'success' ? (
             <section className="reset-state-panel" aria-live="polite">

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { AlertCircle, ArrowLeft, BookOpen, CheckCircle2, Eye, EyeOff, LoaderCircle, ShieldCheck } from 'lucide-react'
 import { completeActivation, validateActivationToken, type ActivationCompleteResponse, type ActivationPreview } from '../api/activation.js'
+import { getApiDetail, isStrongPassword, PASSWORD_POLICY, USERNAME_PATTERN } from '../api/passwordPolicy.js'
 import './ActivationPage.css'
 
 type ActivationPageProps = {
@@ -21,27 +23,9 @@ type ActivationFields = {
 type ActivationErrors = Partial<Record<keyof ActivationFields, string>>
 
 const ACTIVATION_PURPOSES = new Set(['admin_invite', 'owner_activation', 'member_invite'])
-const PASSWORD_POLICY = 'Use at least 8 characters with an uppercase letter, a lowercase letter, a number, and a special character. Passwords may not exceed 72 UTF-8 bytes.'
 
-function readFragmentToken(): string {
-  return new URLSearchParams(window.location.hash.slice(1)).get('token')?.trim() ?? ''
-}
-
-function scrubFragment(): void {
-  if (window.location.hash) {
-    window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
-  }
-}
-
-function isStrongPassword(password: string): boolean {
-  return (
-    new TextEncoder().encode(password).length <= 72 &&
-    password.length >= 8 &&
-    /[A-Z]/.test(password) &&
-    /[a-z]/.test(password) &&
-    /[0-9]/.test(password) &&
-    /[^A-Za-z0-9]/.test(password)
-  )
+function readFragmentToken(hash: string): string {
+  return new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash).get('token')?.trim() ?? ''
 }
 
 function getValidationMessage(error: unknown): string {
@@ -54,7 +38,11 @@ function getValidationMessage(error: unknown): string {
   return 'This activation link could not be verified. Please sign in or contact your administrator.'
 }
 
-function getCompletionState(error: unknown): { state: PageState; message: string } {
+function getCompletionState(error: unknown): {
+  state: PageState
+  message: string
+  fieldErrors?: ActivationErrors
+} {
   if (!axios.isAxiosError(error)) {
     return { state: 'unavailable', message: 'We couldn’t complete activation. Please try again.' }
   }
@@ -68,10 +56,19 @@ function getCompletionState(error: unknown): { state: PageState; message: string
     return { state: 'ready', message: 'The password provided was not accepted for this existing account. Enter the current account password and try again.' }
   }
   if (error.response.status === 409) {
+    const detail = getApiDetail(error)
+    if (detail && detail.toLowerCase().includes('username')) {
+      return {
+        state: 'ready',
+        message: 'That username is already taken. Choose a different username and try again.',
+        fieldErrors: { username: 'This username is already taken.' },
+      }
+    }
     return { state: 'conflict', message: 'This link can no longer be completed because the account or membership may already be set up. Try signing in or contact your administrator.' }
   }
   if (error.response.status === 422) {
-    return { state: 'ready', message: 'Please review the account details and password requirements, then try again.' }
+    const detail = getApiDetail(error)
+    return { state: 'ready', message: detail ?? 'Please review the account details and password requirements, then try again.' }
   }
   if (error.response.status >= 500) {
     return { state: 'unavailable', message: 'KnowBase AI is temporarily unavailable. Please try again shortly.' }
@@ -80,7 +77,9 @@ function getCompletionState(error: unknown): { state: PageState; message: string
 }
 
 function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: ActivationPageProps) {
-  const [token] = useState(readFragmentToken)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [token] = useState(() => readFragmentToken(location.hash))
   const [state, setState] = useState<PageState>(token ? 'validating' : 'invalid')
   const [preview, setPreview] = useState<ActivationPreview | null>(null)
   const [completion, setCompletion] = useState<ActivationCompleteResponse | null>(null)
@@ -92,7 +91,13 @@ function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: Activa
   const validationRequest = useRef<Promise<ActivationPreview> | null>(null)
 
   useEffect(() => {
-    scrubFragment()
+    document.title = 'Activate account · KnowBase AI'
+  }, [])
+
+  useEffect(() => {
+    if (location.hash) {
+      navigate(`${location.pathname}${location.search}`, { replace: true })
+    }
     if (!token) return
 
     let active = true
@@ -124,7 +129,7 @@ function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: Activa
       })
 
     return () => { active = false }
-  }, [onNavigateToResetPassword, token])
+  }, [location.hash, location.pathname, location.search, navigate, onNavigateToResetPassword, token])
 
   const isNewAccount = preview ? !preview.account_exists : false
   const needsUsername = isNewAccount
@@ -141,7 +146,7 @@ function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: Activa
   const validateFields = (): ActivationErrors => {
     const nextErrors: ActivationErrors = {}
     if (needsUsername && !fields.username.trim()) nextErrors.username = 'Enter a username.'
-    if (needsUsername && fields.username.trim() && !/^[A-Za-z0-9._-]{3,50}$/.test(fields.username.trim())) {
+    if (needsUsername && fields.username.trim() && !USERNAME_PATTERN.test(fields.username.trim())) {
       nextErrors.username = 'Use 3–50 characters: letters, numbers, dots, underscores, or hyphens.'
     }
     if (needsFullName && !fields.fullName.trim()) nextErrors.fullName = 'Enter your full name.'
@@ -175,6 +180,9 @@ function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: Activa
     } catch (error: unknown) {
       const result = getCompletionState(error)
       setMessage(result.message)
+      if (result.fieldErrors) {
+        setErrors((current) => ({ ...current, ...result.fieldErrors }))
+      }
       setState(result.state)
     }
   }
@@ -194,10 +202,10 @@ function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: Activa
   return (
     <main className="activation-shell">
       <header className="activation-header">
-        <a className="brand" href="/" onClick={(event) => { event.preventDefault(); onNavigateToLogin() }} aria-label="KnowBase AI sign in">
+        <Link className="brand" to="/" onClick={onNavigateToLogin} aria-label="KnowBase AI sign in">
           <span className="brand-mark" aria-hidden="true"><BookOpen size={19} strokeWidth={2.1} /></span>
           <span>KnowBase AI</span>
-        </a>
+        </Link>
         <span className="activation-secure"><ShieldCheck size={16} aria-hidden="true" /> Secure account setup</span>
       </header>
 
@@ -258,6 +266,7 @@ function ActivationPage({ onNavigateToLogin, onNavigateToResetPassword }: Activa
                   name="username"
                   autoComplete="username"
                   autoCapitalize="none"
+                  spellCheck={false}
                   placeholder="Choose a username"
                   value={fields.username}
                   onChange={(event) => updateField('username', event.target.value)}

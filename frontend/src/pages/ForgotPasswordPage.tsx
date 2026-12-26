@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import axios from 'axios'
 import { AlertCircle, ArrowLeft, BookOpen, Check, LoaderCircle, Mail } from 'lucide-react'
 import { forgotPassword } from '../api/auth.js'
@@ -37,6 +38,10 @@ function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProps) {
   const [formError, setFormError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  useEffect(() => {
+    document.title = 'Forgot password · KnowBase AI'
+  }, [])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -78,15 +83,10 @@ function ForgotPasswordPage({ onNavigateToLogin }: ForgotPasswordPageProps) {
     <main className="auth-shell">
       <section className="auth-panel" aria-labelledby="forgot-password-title">
         <div className="auth-panel-inner">
-          <a
-            className="brand"
-            href="/"
-            onClick={(event) => { event.preventDefault(); onNavigateToLogin() }}
-            aria-label="KnowBase AI sign in"
-          >
+          <Link className="brand" to="/" onClick={onNavigateToLogin} aria-label="KnowBase AI sign in">
             <span className="brand-mark" aria-hidden="true"><BookOpen size={19} strokeWidth={2.1} /></span>
             <span>KnowBase AI</span>
-          </a>
+          </Link>
 
           {successMessage ? (
             <section className="forgot-success success-panel" aria-live="polite">

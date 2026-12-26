@@ -1,0 +1,345 @@
+import { StrictMode } from 'react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { AxiosError, AxiosHeaders } from 'axios'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App.js'
+import * as activationApi from './api/activation.js'
+import * as authApi from './api/auth.js'
+
+vi.mock('./api/auth.js', () => ({
+  login: vi.fn(),
+  selectOrganization: vi.fn(),
+  getCurrentUser: vi.fn(),
+  updateProfile: vi.fn(),
+  changePassword: vi.fn(),
+  forgotPassword: vi.fn(),
+  resetPassword: vi.fn(),
+}))
+
+vi.mock('./api/activation.js', () => ({
+  validateActivationToken: vi.fn(),
+  completeActivation: vi.fn(),
+}))
+
+const mockedAuth = vi.mocked(authApi)
+const mockedActivation = vi.mocked(activationApi)
+
+function makeAxiosError(status: number, detail?: string): AxiosError {
+  const headers = new AxiosHeaders()
+  return new AxiosError(
+    `Request failed with status ${status}`,
+    AxiosError.ERR_BAD_REQUEST,
+    undefined,
+    undefined,
+    {
+      status,
+      statusText: String(status),
+      headers,
+      config: { headers },
+      data: detail !== undefined ? { detail } : {},
+    },
+  )
+}
+
+function LocationProbe() {
+  const location = useLocation()
+  return (
+    <div data-testid="location-probe">
+      {`${location.pathname}${location.search}${location.hash}`}
+    </div>
+  )
+}
+
+function renderApp(initialEntries: string[] = ['/'], strict = false) {
+  const tree = (
+    <MemoryRouter initialEntries={initialEntries}>
+      <App />
+      <LocationProbe />
+    </MemoryRouter>
+  )
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+}
+
+describe('Modules 1-6 routing and bug fixes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('redirects unauthenticated protected routes and /login to /', async () => {
+    const first = renderApp(['/profile'])
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
+    first.unmount()
+
+    const second = renderApp(['/select-organization'])
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
+    second.unmount()
+
+    renderApp(['/login'])
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
+  })
+
+  it('validates login fields, handles 401/429 errors, and supports multi-org selection & profile sync', async () => {
+    const user = userEvent.setup()
+    renderApp(['/'])
+
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+    expect(screen.getByText('Enter your email or username.')).toBeInTheDocument()
+    expect(screen.getByText('Enter your password.')).toBeInTheDocument()
+
+    mockedAuth.login.mockRejectedValueOnce(makeAxiosError(401, 'Invalid credentials'))
+    await user.type(screen.getByLabelText('Email or username'), 'multi@acme.com')
+    await user.type(screen.getByLabelText('Password'), 'WrongPass1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t sign you in/i)
+
+    mockedAuth.login.mockResolvedValueOnce({
+      access_token: 'tok-initial',
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: {
+        id: 'u1',
+        username: 'multiuser',
+        email: 'multi@acme.com',
+        full_name: 'Multi User',
+        role: null,
+        organization_id: null,
+        department_id: null,
+      },
+      memberships: [
+        { organization_id: 'org-1', name: 'Acme Corp', role: 'CompanyOwner', department_id: null },
+        { organization_id: 'org-2', name: 'Beta LLC', role: 'Employee', department_id: 'dept-1' },
+      ],
+    })
+
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(await screen.findByRole('heading', { name: 'Select your organization' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'My Profile' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to sign in' })).toBeInTheDocument()
+
+    mockedAuth.selectOrganization.mockResolvedValueOnce({
+      access_token: 'tok-org1',
+      token_type: 'bearer',
+      expires_in: 3600,
+      membership: { organization_id: 'org-1', name: 'Acme Corp', role: 'CompanyOwner', department_id: null },
+    })
+
+    await user.click(screen.getByLabelText(/Acme Corp/i))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByRole('heading', { name: 'Organization selected' })).toBeInTheDocument()
+
+    mockedAuth.getCurrentUser.mockRejectedValueOnce(makeAxiosError(500, 'Down'))
+    await user.click(screen.getByRole('button', { name: 'View My Profile' }))
+
+    expect(await screen.findByRole('heading', { name: 'My Profile' })).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable/i)
+
+    mockedAuth.getCurrentUser.mockResolvedValueOnce({
+      id: 'u1',
+      username: 'multiuser',
+      email: 'multi@acme.com',
+      full_name: 'Multi User',
+      role: null,
+      organization_id: null,
+      department_id: null,
+    })
+
+    await user.click(screen.getByRole('button', { name: /try again/i }))
+    expect(await screen.findByText('Acme Corp')).toBeInTheDocument()
+    expect(screen.getByText('CompanyOwner')).toBeInTheDocument()
+
+    mockedAuth.updateProfile.mockResolvedValueOnce({
+      id: 'u1',
+      username: 'multiuser',
+      email: 'multi@acme.com',
+      full_name: 'Updated Multi User',
+      role: null,
+      organization_id: null,
+      department_id: null,
+    })
+
+    await user.click(screen.getByRole('button', { name: /edit name/i }))
+    const nameInput = screen.getByLabelText('Full name')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Updated Multi User')
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+
+    expect(await screen.findByText('Your profile has been updated.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByText(/Welcome, Updated Multi User/)).toBeInTheDocument()
+    expect(screen.getByText(/Active workspace: Acme Corp \(CompanyOwner\)/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Switch organization' }))
+    expect(await screen.findByRole('heading', { name: 'Select your organization' })).toBeInTheDocument()
+  })
+
+  it('forwards password_reset tokens from /activate#token=... to ResetPasswordPage and completes reset', async () => {
+    const user = userEvent.setup()
+    mockedActivation.validateActivationToken.mockResolvedValueOnce({
+      purpose: 'password_reset',
+      email: 'reset@acme.com',
+      full_name: 'Reset User',
+      company: null,
+      role: null,
+      account_exists: true,
+    })
+    mockedAuth.resetPassword.mockResolvedValueOnce({ detail: 'Password reset successfully' })
+
+    renderApp(['/activate#token=reset-token-123'], true)
+
+    expect(await screen.findByRole('heading', { name: 'Reset your password' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/reset-password')
+    expect(screen.getByTestId('location-probe').textContent).not.toContain('reset-token-123')
+
+    await user.type(screen.getByLabelText('New Password'), 'StrongPass1!')
+    await user.type(screen.getByLabelText('Confirm Password'), 'StrongPass1!')
+    await user.click(screen.getByRole('button', { name: 'Reset Password' }))
+
+    expect(await screen.findByRole('heading', { name: 'Password reset complete' })).toBeInTheDocument()
+    expect(mockedAuth.resetPassword).toHaveBeenCalledWith({
+      token: 'reset-token-123',
+      new_password: 'StrongPass1!',
+    })
+  })
+
+  it('scrubs hash token on direct /reset-password mount', async () => {
+    renderApp(['/reset-password#token=direct-secret-token'])
+    expect(screen.getByRole('heading', { name: 'Reset your password' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/reset-password')
+      expect(screen.getByTestId('location-probe').textContent).not.toContain('direct-secret-token')
+    })
+  })
+
+  it('keeps activation form editable when 409 Username already exists occurs', async () => {
+    const user = userEvent.setup()
+    mockedActivation.validateActivationToken.mockResolvedValueOnce({
+      purpose: 'member_invite',
+      email: 'new@acme.com',
+      full_name: 'New Member',
+      company: 'Acme Corp',
+      role: 'Employee',
+      account_exists: false,
+    })
+    mockedActivation.completeActivation
+      .mockRejectedValueOnce(makeAxiosError(409, 'Username already exists'))
+      .mockResolvedValueOnce({
+        detail: 'Activation completed successfully',
+        purpose: 'member_invite',
+        user_id: 'u-new',
+        email: 'new@acme.com',
+        username: 'freshuser',
+      })
+
+    renderApp(['/activate#token=invite-tok'])
+
+    expect(await screen.findByRole('heading', { name: 'Activate your account' })).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Username'), 'takenuser')
+    await user.type(screen.getByLabelText('Create password'), 'StrongPass1!')
+    await user.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
+    await user.click(screen.getByRole('button', { name: 'Activate account' }))
+
+    expect(await screen.findByText('This username is already taken.')).toBeInTheDocument()
+    const usernameInput = screen.getByLabelText('Username')
+    expect(usernameInput).toBeInTheDocument()
+
+    await user.clear(usernameInput)
+    await user.type(usernameInput, 'freshuser')
+    await user.click(screen.getByRole('button', { name: 'Activate account' }))
+
+    expect(await screen.findByRole('heading', { name: 'Account activated' })).toBeInTheDocument()
+  })
+
+  it('handles forgot password and password change session invalidation', async () => {
+    const user = userEvent.setup()
+    mockedAuth.forgotPassword.mockResolvedValueOnce({
+      detail: 'If an account with that email exists, a password reset link has been sent',
+    })
+
+    renderApp(['/forgot-password'])
+    await user.type(screen.getByLabelText('Email address'), 'user@acme.com')
+    await user.click(screen.getByRole('button', { name: 'Send Reset Link' }))
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /back to sign in/i }))
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+
+    mockedAuth.login.mockResolvedValueOnce({
+      access_token: 'tok-admin',
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: {
+        id: 'u-sa',
+        username: 'superadmin',
+        email: 'sa@knowbase.ai',
+        full_name: 'Super Admin',
+        role: 'SuperAdmin',
+        organization_id: null,
+        department_id: null,
+      },
+      memberships: [],
+    })
+    mockedAuth.getCurrentUser.mockResolvedValueOnce({
+      id: 'u-sa',
+      username: 'superadmin',
+      email: 'sa@knowbase.ai',
+      full_name: 'Super Admin',
+      role: 'SuperAdmin',
+      organization_id: null,
+      department_id: null,
+    })
+    mockedAuth.changePassword.mockResolvedValueOnce({ detail: 'Password changed successfully' })
+
+    await user.type(screen.getByLabelText('Email or username'), 'superadmin')
+    await user.type(screen.getByLabelText('Password'), 'OldPass1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await user.click(await screen.findByRole('button', { name: /view my profile/i }))
+    expect(await screen.findByText('SuperAdmin')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Current Password'), 'OldPass1!')
+    await user.type(screen.getByLabelText('New Password'), 'NewPass1!')
+    await user.type(screen.getByLabelText('Confirm New Password'), 'NewPass1!')
+    await user.click(screen.getByRole('button', { name: 'Change Password' }))
+
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/Password changed successfully/i)
+    expect(document.title).toBe('Sign in · KnowBase AI')
+  })
+
+  it('shows terminal conflict state when 409 is not a username conflict', async () => {
+    const user = userEvent.setup()
+    mockedActivation.validateActivationToken.mockResolvedValueOnce({
+      purpose: 'admin_invite',
+      email: 'admin@knowbase.ai',
+      full_name: 'Admin User',
+      company: null,
+      role: 'Admin',
+      account_exists: false,
+    })
+    mockedActivation.completeActivation.mockRejectedValueOnce(
+      makeAxiosError(409, 'Email already belongs to an existing account'),
+    )
+
+    renderApp(['/activate#token=admin-tok'])
+
+    expect(await screen.findByRole('heading', { name: 'Activate your account' })).toBeInTheDocument()
+    expect(document.title).toBe('Activate account · KnowBase AI')
+
+    await user.type(screen.getByLabelText('Username'), 'newadmin')
+    await user.type(screen.getByLabelText('Create password'), 'StrongPass1!')
+    await user.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
+    await user.click(screen.getByRole('button', { name: 'Activate account' }))
+
+    expect(await screen.findByRole('heading', { name: 'Account already set up' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+  })
+})
