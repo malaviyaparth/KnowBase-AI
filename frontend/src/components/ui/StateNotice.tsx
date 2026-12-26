@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
-import { AlertCircle, Inbox, RefreshCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Inbox, RefreshCw, X } from 'lucide-react'
 import './ui.css'
 
 type ErrorNoticeProps = {
   message: string
-  tone?: 'danger' | 'warning'
+  tone?: 'danger' | 'warning' | 'success'
   onRetry?: () => void
   retryLabel?: string
+  onDismiss?: () => void
 }
 
 export function ErrorNotice({
@@ -14,18 +15,39 @@ export function ErrorNotice({
   tone = 'danger',
   onRetry,
   retryLabel = 'Try again',
+  onDismiss,
 }: ErrorNoticeProps) {
+  const isSuccess = tone === 'success'
   return (
-    <div className={`kb-notice kb-notice-${tone}`} role="alert">
+    <div
+      className={`kb-notice kb-notice-${tone}`}
+      role={isSuccess ? 'status' : 'alert'}
+    >
       <div className="kb-notice-main">
-        <AlertCircle size={17} aria-hidden="true" />
+        {isSuccess
+          ? <CheckCircle2 size={17} aria-hidden="true" />
+          : <AlertCircle size={17} aria-hidden="true" />}
         <span>{message}</span>
       </div>
-      {onRetry && (
-        <button className="kb-btn kb-btn-secondary" type="button" onClick={onRetry}>
-          <RefreshCw size={14} aria-hidden="true" />
-          <span>{retryLabel}</span>
-        </button>
+      {(onRetry || onDismiss) && (
+        <div className="kb-notice-actions">
+          {onRetry && (
+            <button className="kb-btn kb-btn-secondary kb-btn-sm" type="button" onClick={onRetry}>
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>{retryLabel}</span>
+            </button>
+          )}
+          {onDismiss && (
+            <button
+              className="kb-btn kb-btn-ghost kb-btn-sm"
+              type="button"
+              onClick={onDismiss}
+              aria-label="Dismiss notice"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

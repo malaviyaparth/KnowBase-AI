@@ -1,0 +1,197 @@
+.admin-mgmt {
+  display: grid;
+  gap: var(--kb-space-4);
+}
+
+.admin-tabs-bar {
+  display: flex;
+  gap: var(--kb-space-1);
+  border-bottom: 1px solid var(--kb-border);
+  overflow-x: auto;
+}
+
+.admin-tab {
+  position: relative;
+  min-height: 44px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  padding: 0 var(--kb-space-4);
+  border: 0;
+  background: transparent;
+  color: var(--kb-text-secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.admin-tab:hover {
+  color: var(--kb-text-primary);
+}
+
+.admin-tab:focus-visible {
+  outline: 3px solid var(--kb-focus-ring);
+  outline-offset: -3px;
+}
+
+.admin-tab[aria-selected='true'] {
+  color: var(--kb-primary);
+}
+
+.admin-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--kb-primary);
+}
+
+.admin-tab-count {
+  padding: 1px 7px;
+  border-radius: var(--kb-radius-pill);
+  background: var(--kb-bg-subtle);
+  color: var(--kb-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-filters-panel {
+  padding: var(--kb-space-4);
+  border: 1px solid var(--kb-border);
+  border-radius: var(--kb-radius-panel);
+  background: var(--kb-bg-surface);
+}
+
+.admin-filters-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--kb-space-3);
+}
+
+.admin-filter-search {
+  flex: 1 1 240px;
+  display: grid;
+  gap: 6px;
+}
+
+.admin-filter-select-wrap {
+  flex: 0 1 180px;
+  min-width: 150px;
+  display: grid;
+  gap: 6px;
+}
+
+.admin-select {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--kb-border-strong);
+  border-radius: var(--kb-radius-control);
+  background: var(--kb-bg-surface);
+  color: var(--kb-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.admin-search-input {
+  height: 40px;
+}
+
+.admin-select:focus-visible,
+.admin-checkbox:focus-visible {
+  outline: 3px solid var(--kb-focus-ring);
+  outline-offset: 2px;
+}
+
+.admin-checkbox-label {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  color: var(--kb-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.admin-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--kb-primary);
+}
+
+.admin-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+}
+
+.admin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-invite-form {
+  display: grid;
+  gap: var(--kb-space-4);
+}
+
+.admin-detail-loading {
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  color: var(--kb-text-secondary);
+  font-size: 13px;
+}
+
+.admin-detail-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--kb-space-4);
+  margin: 0;
+}
+
+.admin-detail-list > div {
+  min-width: 0;
+}
+
+.admin-detail-list dt {
+  margin-bottom: 4px;
+  color: var(--kb-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-detail-list dd {
+  margin: 0;
+  color: var(--kb-text-primary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .admin-filters-form {
+    align-items: stretch;
+  }
+
+  .admin-filter-search,
+  .admin-filter-select-wrap {
+    flex: 1 1 100%;
+  }
+
+  .admin-detail-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (forced-colors: active) {
+  .admin-tab[aria-selected='true']::after {
+    border-block-end-color: Highlight;
+  }
+}

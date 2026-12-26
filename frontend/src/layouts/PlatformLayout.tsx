@@ -48,7 +48,7 @@ const PLATFORM_NAV_ITEMS: PlatformNavItem[] = [
     to: '/platform/admins',
     icon: Users,
     roles: ['SuperAdmin'],
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'registration-requests',

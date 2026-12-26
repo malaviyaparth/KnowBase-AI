@@ -14,6 +14,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage.js'
 import ResetPasswordPage from './pages/ResetPasswordPage.js'
 import ProfilePage from './pages/ProfilePage.js'
 import AdminDashboardPage from './pages/platform/AdminDashboardPage.js'
+import AdminManagementPage from './pages/platform/AdminManagementPage.js'
 import SuperAdminDashboardPage from './pages/platform/SuperAdminDashboardPage.js'
 import './App.css'
 
@@ -199,6 +200,25 @@ function App() {
           <Navigate to="/" replace />
         ) : session.user.role === 'SuperAdmin' ? (
           <SuperAdminDashboardPage
+            accessToken={session.access_token}
+            user={session.user}
+            onLogout={handleLogout}
+            onSessionExpired={handleSessionExpired}
+          />
+        ) : (
+          <ForbiddenView
+            fallbackLabel={getFallbackLabel(session)}
+            onBack={() => navigate(getBackDestination(session), { replace: true })}
+            onLogout={handleLogout}
+          />
+        )}
+      />
+      <Route
+        path="/platform/admins"
+        element={!session ? (
+          <Navigate to="/" replace />
+        ) : session.user.role === 'SuperAdmin' ? (
+          <AdminManagementPage
             accessToken={session.access_token}
             user={session.user}
             onLogout={handleLogout}
