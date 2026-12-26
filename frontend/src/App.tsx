@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { AlertCircle, ArrowLeft, LogOut } from 'lucide-react'
 import type {
   CurrentUserResponse,
   LoginMembership,
@@ -12,10 +13,57 @@ import OrganizationSelectionPage from './pages/OrganizationSelectionPage.js'
 import ForgotPasswordPage from './pages/ForgotPasswordPage.js'
 import ResetPasswordPage from './pages/ResetPasswordPage.js'
 import ProfilePage from './pages/ProfilePage.js'
+import SuperAdminDashboardPage from './pages/platform/SuperAdminDashboardPage.js'
 import './App.css'
 
 export type AuthSession = LoginResponse & {
   selectedMembership: LoginMembership | null
+}
+
+function getAuthenticatedLandingPath(session: AuthSession): string | null {
+  if (session.user.role === 'SuperAdmin') {
+    return '/platform/superadmin'
+  }
+  if (session.memberships.length > 1 && !session.selectedMembership) {
+    return '/select-organization'
+  }
+  return null
+}
+
+function ForbiddenView({
+  fallbackLabel,
+  onBack,
+  onLogout,
+}: {
+  fallbackLabel: string
+  onBack: () => void
+  onLogout: () => void
+}) {
+  return (
+    <main className="profile-shell">
+      <section className="profile-content" aria-labelledby="forbidden-title">
+        <div className="profile-section">
+          <div className="profile-section-heading">
+            <span className="profile-section-icon" aria-hidden="true">
+              <AlertCircle size={18} />
+            </span>
+            <div>
+              <h1 id="forbidden-title">Access restricted</h1>
+              <p>You do not have permission to view this page.</p>
+            </div>
+          </div>
+          <div className="profile-edit-actions">
+            <button className="primary-button profile-action-button" type="button" onClick={onBack}>
+              <ArrowLeft size={16} aria-hidden="true" /> {fallbackLabel}
+            </button>
+            <button className="secondary-text-button" type="button" onClick={onLogout}>
+              <LogOut size={16} aria-hidden="true" /> Sign out
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+  )
 }
 
 function App() {
@@ -25,11 +73,17 @@ function App() {
 
   const handleAuthenticated = (loginResponse: LoginResponse) => {
     setLoginNotice('')
-    setSession({
+    const nextSession: AuthSession = {
       ...loginResponse,
       selectedMembership: loginResponse.memberships.length === 1 ? loginResponse.memberships[0] : null,
-    })
-    navigate(loginResponse.memberships.length > 1 ? '/select-organization' : '/')
+    }
+    setSession(nextSession)
+
+    if (nextSession.user.role === 'SuperAdmin') {
+      navigate('/platform/superadmin')
+      return
+    }
+    navigate(nextSession.memberships.length > 1 ? '/select-organization' : '/')
   }
 
   const handleOrganizationSelected = (result: SelectOrganizationResponse) => {
@@ -76,11 +130,17 @@ function App() {
     navigate('/reset-password', { replace: true, state: { resetToken: token } })
   }, [navigate])
 
+  const getBackDestination = (activeSession: AuthSession): string => {
+    return getAuthenticatedLandingPath(activeSession) ?? '/'
+  }
+
   return (
     <Routes>
       <Route
         path="/"
-        element={(
+        element={session?.user.role === 'SuperAdmin' ? (
+          <Navigate to="/platform/superadmin" replace />
+        ) : (
           <LoginPage
             onAuthenticated={handleAuthenticated}
             onNavigateToProfile={handleNavigateToProfile}
@@ -114,12 +174,31 @@ function App() {
         )}
       />
       <Route
+        path="/platform/superadmin"
+        element={!session ? (
+          <Navigate to="/" replace />
+        ) : session.user.role === 'SuperAdmin' ? (
+          <SuperAdminDashboardPage
+            accessToken={session.access_token}
+            user={session.user}
+            onLogout={handleLogout}
+            onSessionExpired={handleSessionExpired}
+          />
+        ) : (
+          <ForbiddenView
+            fallbackLabel={session.memberships.length > 1 && !session.selectedMembership ? 'Select organization' : 'Return home'}
+            onBack={() => navigate(getBackDestination(session), { replace: true })}
+            onLogout={handleLogout}
+          />
+        )}
+      />
+      <Route
         path="/profile"
         element={session ? (
           <ProfilePage
             accessToken={session.access_token}
             selectedMembership={session.selectedMembership}
-            onBack={() => navigate(session.memberships.length > 1 && !session.selectedMembership ? '/select-organization' : '/')}
+            onBack={() => navigate(getBackDestination(session))}
             onLogout={handleLogout}
             onSessionExpired={handleSessionExpired}
             onPasswordChanged={handlePasswordChanged}

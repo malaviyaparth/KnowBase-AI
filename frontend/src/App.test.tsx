@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.js'
 import * as activationApi from './api/activation.js'
 import * as authApi from './api/auth.js'
+import * as platformApi from './features/platform/api.js'
 
 vi.mock('./api/auth.js', () => ({
   login: vi.fn(),
@@ -23,8 +24,17 @@ vi.mock('./api/activation.js', () => ({
   completeActivation: vi.fn(),
 }))
 
+vi.mock('./features/platform/api.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./features/platform/api.js')>()
+  return {
+    ...actual,
+    fetchSuperAdminDashboard: vi.fn(),
+  }
+})
+
 const mockedAuth = vi.mocked(authApi)
 const mockedActivation = vi.mocked(activationApi)
+const mockedPlatform = vi.mocked(platformApi)
 
 function makeAxiosError(status: number, detail?: string): AxiosError {
   const headers = new AxiosHeaders()
@@ -45,9 +55,15 @@ function makeAxiosError(status: number, detail?: string): AxiosError {
 
 function LocationProbe() {
   const location = useLocation()
+  const navigate = useNavigate()
   return (
-    <div data-testid="location-probe">
-      {`${location.pathname}${location.search}${location.hash}`}
+    <div>
+      <div data-testid="location-probe">
+        {`${location.pathname}${location.search}${location.hash}`}
+      </div>
+      <button type="button" onClick={() => navigate('/platform/superadmin')}>
+        Test navigate SuperAdmin
+      </button>
     </div>
   )
 }
@@ -62,12 +78,28 @@ function renderApp(initialEntries: string[] = ['/'], strict = false) {
   return render(strict ? <StrictMode>{tree}</StrictMode> : tree)
 }
 
-describe('Modules 1-6 routing and bug fixes', () => {
+const emptyDashboardData: platformApi.SuperAdminDashboardData = {
+  metrics: {
+    totalAdmins: 1,
+    activeAdmins: 1,
+    pendingAdminInvitations: 0,
+    pendingCompanyRequests: 0,
+    approvedCompanyRequests: 0,
+    totalOrganizations: 0,
+    activeOrganizations: 0,
+  },
+  recentPendingRequests: [],
+  recentOrganizations: [],
+  partialErrorMessage: null,
+}
+
+describe('Modules 1-7 routing, guards, and bug fixes', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockedPlatform.fetchSuperAdminDashboard.mockResolvedValue(emptyDashboardData)
   })
 
-  it('redirects unauthenticated protected routes and /login to /', async () => {
+  it('redirects unauthenticated protected routes and /login to /', () => {
     const first = renderApp(['/profile'])
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
@@ -77,6 +109,11 @@ describe('Modules 1-6 routing and bug fixes', () => {
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
     second.unmount()
+
+    const third = renderApp(['/platform/superadmin'])
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
+    third.unmount()
 
     renderApp(['/login'])
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
@@ -257,7 +294,7 @@ describe('Modules 1-6 routing and bug fixes', () => {
     expect(await screen.findByRole('heading', { name: 'Account activated' })).toBeInTheDocument()
   })
 
-  it('handles forgot password and password change session invalidation', async () => {
+  it('handles SuperAdmin login landing on /platform/superadmin, profile back navigation, and password change invalidation', async () => {
     const user = userEvent.setup()
     mockedAuth.forgotPassword.mockResolvedValueOnce({
       detail: 'If an account with that email exists, a password reset link has been sent',
@@ -273,7 +310,7 @@ describe('Modules 1-6 routing and bug fixes', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
 
     mockedAuth.login.mockResolvedValueOnce({
-      access_token: 'tok-admin',
+      access_token: 'tok-sa',
       token_type: 'bearer',
       expires_in: 3600,
       user: {
@@ -287,7 +324,7 @@ describe('Modules 1-6 routing and bug fixes', () => {
       },
       memberships: [],
     })
-    mockedAuth.getCurrentUser.mockResolvedValueOnce({
+    mockedAuth.getCurrentUser.mockResolvedValue({
       id: 'u-sa',
       username: 'superadmin',
       email: 'sa@knowbase.ai',
@@ -302,8 +339,20 @@ describe('Modules 1-6 routing and bug fixes', () => {
     await user.type(screen.getByLabelText('Password'), 'OldPass1!')
     await user.click(screen.getByRole('button', { name: /sign in/i }))
 
-    await user.click(await screen.findByRole('button', { name: /view my profile/i }))
+    expect(await screen.findByRole('heading', { name: 'SuperAdmin Dashboard' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/platform/superadmin')
+
+    const profileLinks = await screen.findAllByRole('link', { name: 'My Profile' })
+    await user.click(profileLinks[0])
+
+    expect(await screen.findByRole('heading', { name: 'My Profile' })).toBeInTheDocument()
     expect(await screen.findByText('SuperAdmin')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('heading', { name: 'SuperAdmin Dashboard' })).toBeInTheDocument()
+
+    const profileLinksAgain = await screen.findAllByRole('link', { name: 'My Profile' })
+    await user.click(profileLinksAgain[0])
 
     await user.type(screen.getByLabelText('Current Password'), 'OldPass1!')
     await user.type(screen.getByLabelText('New Password'), 'NewPass1!')
@@ -313,6 +362,40 @@ describe('Modules 1-6 routing and bug fixes', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(/Password changed successfully/i)
     expect(document.title).toBe('Sign in · KnowBase AI')
+  })
+
+  it('denies non-SuperAdmin users access to /platform/superadmin without calling SuperAdmin APIs', async () => {
+    const user = userEvent.setup()
+    mockedAuth.login.mockResolvedValueOnce({
+      access_token: 'tok-admin',
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: {
+        id: 'u-admin',
+        username: 'admin1',
+        email: 'admin1@knowbase.ai',
+        full_name: 'Platform Admin',
+        role: 'Admin',
+        organization_id: null,
+        department_id: null,
+      },
+      memberships: [],
+    })
+
+    renderApp(['/'])
+    await user.type(screen.getByLabelText('Email or username'), 'admin1')
+    await user.type(screen.getByLabelText('Password'), 'AdminPass1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Test navigate SuperAdmin' }))
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    expect(screen.getByText('You do not have permission to view this page.')).toBeInTheDocument()
+    expect(mockedPlatform.fetchSuperAdminDashboard).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /Return home/i }))
+    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
   })
 
   it('shows terminal conflict state when 409 is not a username conflict', async () => {
