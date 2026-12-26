@@ -1,7 +1,43 @@
 import api from '../../api/axios.js'
-import type { CompanyRequestItem, RegistrationDocumentSummary } from '../platform/api.js'
+import type { StatusTone } from '../../components/ui/StatusBadge.js'
+import {
+  listCompanyRequests,
+  type CompanyRequestItem,
+  type CompanyRequestStatus,
+  type ListCompanyRequestsParams,
+  type PaginatedResponse,
+  type RegistrationDocumentSummary,
+} from '../platform/api.js'
 
-export type { CompanyRequestItem, RegistrationDocumentSummary }
+export { listCompanyRequests }
+export type {
+  CompanyRequestItem,
+  CompanyRequestStatus,
+  ListCompanyRequestsParams,
+  PaginatedResponse,
+  RegistrationDocumentSummary,
+}
+
+/**
+ * Map a backend registration request status string to a human label and StatusBadge tone.
+ */
+export function getCompanyRequestStatusMeta(status: CompanyRequestStatus | string): {
+  label: string
+  tone: StatusTone
+} {
+  switch (status) {
+    case 'pending':
+      return { label: 'Pending', tone: 'warning' }
+    case 'approved':
+      return { label: 'Approved', tone: 'info' }
+    case 'activated':
+      return { label: 'Activated', tone: 'success' }
+    case 'rejected':
+      return { label: 'Rejected', tone: 'danger' }
+    default:
+      return { label: status || 'Unknown', tone: 'neutral' }
+  }
+}
 
 export const MIN_REGISTRATION_DOCUMENTS = 1
 export const MAX_REGISTRATION_DOCUMENTS = 5

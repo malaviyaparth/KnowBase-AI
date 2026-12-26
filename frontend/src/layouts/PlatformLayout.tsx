@@ -58,7 +58,7 @@ const PLATFORM_NAV_ITEMS: PlatformNavItem[] = [
     to: '/platform/requests',
     icon: ClipboardList,
     roles: ['SuperAdmin', 'Admin'],
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'organizations',
@@ -109,7 +109,7 @@ function PlatformNavList({
           )
         }
 
-        const isCurrent = currentPath === item.to
+        const isCurrent = currentPath === item.to || currentPath.startsWith(`${item.to}/`)
         return (
           <li key={item.id}>
             <Link

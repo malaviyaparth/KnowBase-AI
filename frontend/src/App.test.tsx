@@ -31,6 +31,7 @@ vi.mock('./features/platform/api.js', async (importOriginal) => {
     ...actual,
     fetchSuperAdminDashboard: vi.fn(),
     fetchAdminDashboard: vi.fn(),
+    listCompanyRequests: vi.fn(),
   }
 })
 
@@ -81,6 +82,9 @@ function LocationProbe() {
       </button>
       <button type="button" onClick={() => navigate('/platform/admins')}>
         Test navigate AdminMgmt
+      </button>
+      <button type="button" onClick={() => navigate('/platform/requests')}>
+        Test navigate Requests
       </button>
     </div>
   )
@@ -556,5 +560,123 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.click(screen.getByRole('link', { name: 'Back to sign in' }))
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
+  })
+
+  it('redirects unauthenticated /platform/requests to / and guards /platform/requests for SuperAdmin, Admin, and company users', async () => {
+    const user = userEvent.setup()
+
+    renderApp(['/platform/requests'])
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(mockedPlatform.listCompanyRequests).not.toHaveBeenCalled()
+
+    mockedPlatform.fetchAdminDashboard.mockResolvedValue({
+      metrics: {
+        pendingCompanyRequests: 1,
+        approvedCompanyRequests: 0,
+        rejectedCompanyRequests: 0,
+        totalOrganizations: 1,
+        activeOrganizations: 1,
+      },
+      recentPendingRequests: [],
+      recentOrganizations: [],
+      partialErrorMessage: null,
+    })
+    mockedPlatform.listCompanyRequests.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 20,
+    })
+    mockedAuth.login.mockResolvedValueOnce({
+      access_token: 'adm-tok',
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: {
+        id: 'adm-1',
+        username: 'admin1',
+        email: 'admin1@knowbase.ai',
+        full_name: 'Admin User',
+        role: 'Admin',
+        organization_id: null,
+        department_id: null,
+      },
+      memberships: [],
+    })
+
+    await user.type(screen.getByLabelText('Email or username'), 'admin1')
+    await user.type(screen.getByLabelText('Password'), 'AdminPass1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Registration Requests' }))
+    expect(await screen.findByRole('heading', { name: 'Registration Requests' })).toBeInTheDocument()
+    expect(mockedPlatform.listCompanyRequests).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+
+    mockedPlatform.fetchSuperAdminDashboard.mockResolvedValueOnce({
+      ...emptyDashboardData,
+    })
+    mockedPlatform.listCompanyRequests.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 20,
+    })
+    mockedAuth.login.mockResolvedValueOnce({
+      access_token: 'sa-tok',
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: {
+        id: 'sa-1',
+        username: 'superadmin',
+        email: 'superadmin@knowbase.ai',
+        full_name: 'Ada SuperAdmin',
+        role: 'SuperAdmin',
+        organization_id: null,
+        department_id: null,
+      },
+      memberships: [],
+    })
+
+    await user.type(screen.getByLabelText('Email or username'), 'superadmin')
+    await user.type(screen.getByLabelText('Password'), 'SuperPass1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(await screen.findByRole('heading', { name: 'SuperAdmin Dashboard' })).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Registration Requests' }))
+    expect(await screen.findByRole('heading', { name: 'Registration Requests' })).toBeInTheDocument()
+    expect(mockedPlatform.listCompanyRequests).toHaveBeenCalledTimes(2)
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+
+    mockedAuth.login.mockResolvedValueOnce({
+      access_token: 'emp-tok',
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: {
+        id: 'u-emp',
+        username: 'emp1',
+        email: 'emp1@acme.com',
+        full_name: 'Employee One',
+        role: null,
+        organization_id: null,
+        department_id: null,
+      },
+      memberships: [
+        { organization_id: 'org-1', name: 'Acme Corp', role: 'Employee', department_id: 'd-1' },
+      ],
+    })
+
+    await user.type(screen.getByLabelText('Email or username'), 'emp1')
+    await user.type(screen.getByLabelText('Password'), 'EmpPass1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Test navigate Requests' }))
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    expect(mockedPlatform.listCompanyRequests).toHaveBeenCalledTimes(2)
   })
 })
