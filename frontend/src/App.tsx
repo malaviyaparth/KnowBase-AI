@@ -13,6 +13,7 @@ import OrganizationSelectionPage from './pages/OrganizationSelectionPage.js'
 import ForgotPasswordPage from './pages/ForgotPasswordPage.js'
 import ResetPasswordPage from './pages/ResetPasswordPage.js'
 import ProfilePage from './pages/ProfilePage.js'
+import AdminDashboardPage from './pages/platform/AdminDashboardPage.js'
 import SuperAdminDashboardPage from './pages/platform/SuperAdminDashboardPage.js'
 import './App.css'
 
@@ -23,6 +24,9 @@ export type AuthSession = LoginResponse & {
 function getAuthenticatedLandingPath(session: AuthSession): string | null {
   if (session.user.role === 'SuperAdmin') {
     return '/platform/superadmin'
+  }
+  if (session.user.role === 'Admin') {
+    return '/platform/admin'
   }
   if (session.memberships.length > 1 && !session.selectedMembership) {
     return '/select-organization'
@@ -83,6 +87,10 @@ function App() {
       navigate('/platform/superadmin')
       return
     }
+    if (nextSession.user.role === 'Admin') {
+      navigate('/platform/admin')
+      return
+    }
     navigate(nextSession.memberships.length > 1 ? '/select-organization' : '/')
   }
 
@@ -134,12 +142,24 @@ function App() {
     return getAuthenticatedLandingPath(activeSession) ?? '/'
   }
 
+  const getFallbackLabel = (activeSession: AuthSession): string => {
+    if (activeSession.user.role === 'SuperAdmin' || activeSession.user.role === 'Admin') {
+      return 'Go to dashboard'
+    }
+    if (activeSession.memberships.length > 1 && !activeSession.selectedMembership) {
+      return 'Select organization'
+    }
+    return 'Return home'
+  }
+
+  const rootRedirect = session ? getAuthenticatedLandingPath(session) : null
+
   return (
     <Routes>
       <Route
         path="/"
-        element={session?.user.role === 'SuperAdmin' ? (
-          <Navigate to="/platform/superadmin" replace />
+        element={rootRedirect && session?.user.role ? (
+          <Navigate to={rootRedirect} replace />
         ) : (
           <LoginPage
             onAuthenticated={handleAuthenticated}
@@ -186,7 +206,26 @@ function App() {
           />
         ) : (
           <ForbiddenView
-            fallbackLabel={session.memberships.length > 1 && !session.selectedMembership ? 'Select organization' : 'Return home'}
+            fallbackLabel={getFallbackLabel(session)}
+            onBack={() => navigate(getBackDestination(session), { replace: true })}
+            onLogout={handleLogout}
+          />
+        )}
+      />
+      <Route
+        path="/platform/admin"
+        element={!session ? (
+          <Navigate to="/" replace />
+        ) : session.user.role === 'Admin' ? (
+          <AdminDashboardPage
+            accessToken={session.access_token}
+            user={session.user}
+            onLogout={handleLogout}
+            onSessionExpired={handleSessionExpired}
+          />
+        ) : (
+          <ForbiddenView
+            fallbackLabel={getFallbackLabel(session)}
             onBack={() => navigate(getBackDestination(session), { replace: true })}
             onLogout={handleLogout}
           />

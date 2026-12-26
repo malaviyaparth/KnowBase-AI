@@ -40,7 +40,7 @@ const PLATFORM_NAV_ITEMS: PlatformNavItem[] = [
     to: '/platform/admin',
     icon: LayoutDashboard,
     roles: ['Admin'],
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'admin-management',

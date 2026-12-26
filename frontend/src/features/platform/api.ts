@@ -171,6 +171,21 @@ export type SuperAdminDashboardData = {
   partialErrorMessage: string | null
 }
 
+export type AdminDashboardMetrics = {
+  pendingCompanyRequests: number | null
+  approvedCompanyRequests: number | null
+  rejectedCompanyRequests: number | null
+  totalOrganizations: number | null
+  activeOrganizations: number | null
+}
+
+export type AdminDashboardData = {
+  metrics: AdminDashboardMetrics
+  recentPendingRequests: CompanyRequestItem[]
+  recentOrganizations: OrganizationListItem[]
+  partialErrorMessage: string | null
+}
+
 export class DashboardAccessError extends Error {
   readonly kind: 'unauthorized' | 'forbidden' | 'failed'
 
@@ -180,19 +195,17 @@ export class DashboardAccessError extends Error {
   }
 }
 
-export async function fetchSuperAdminDashboard(
-  accessToken: string,
-  signal?: AbortSignal,
-): Promise<SuperAdminDashboardData> {
-  const results = await Promise.allSettled([
-    listAdmins(accessToken, { page: 1, page_size: 1 }, signal),
-    listAdmins(accessToken, { is_active: true, page: 1, page_size: 1 }, signal),
-    listAdminInvitations(accessToken, { status: 'pending', page: 1, page_size: 1 }, signal),
-    listCompanyRequests(accessToken, { status: 'pending', page: 1, page_size: 5 }, signal),
-    listCompanyRequests(accessToken, { status: 'approved', page: 1, page_size: 1 }, signal),
-    listOrganizations(accessToken, { page: 1, page_size: 5 }, signal),
-    listOrganizations(accessToken, { is_active: true, page: 1, page_size: 1 }, signal),
-  ])
+async function settleDashboardQueries<T extends readonly Promise<unknown>[]>(
+  queries: T,
+  forbiddenMessage: string,
+  failedFallbackMessage: string,
+): Promise<{
+  results: { [K in keyof T]: PromiseSettledResult<Awaited<T[K]>> }
+  partialErrorMessage: string | null
+}> {
+  const results = (await Promise.allSettled(queries)) as {
+    [K in keyof T]: PromiseSettledResult<Awaited<T[K]>>
+  }
 
   const rejections = results
     .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
@@ -203,16 +216,40 @@ export async function fetchSuperAdminDashboard(
   }
 
   if (rejections.some((reason) => isForbiddenError(reason))) {
-    throw new DashboardAccessError('forbidden', 'SuperAdmin access is required to view this dashboard.')
+    throw new DashboardAccessError('forbidden', forbiddenMessage)
   }
 
   if (rejections.length === results.length) {
-    const firstNormalized = normalizeApiError(
-      rejections[0],
-      'We couldn’t load the SuperAdmin dashboard. Please try again.',
-    )
+    const firstNormalized = normalizeApiError(rejections[0], failedFallbackMessage)
     throw new DashboardAccessError('failed', firstNormalized.message)
   }
+
+  return {
+    results,
+    partialErrorMessage:
+      rejections.length > 0
+        ? 'Some platform statistics could not be loaded right now. Showing available data.'
+        : null,
+  }
+}
+
+export async function fetchSuperAdminDashboard(
+  accessToken: string,
+  signal?: AbortSignal,
+): Promise<SuperAdminDashboardData> {
+  const { results, partialErrorMessage } = await settleDashboardQueries(
+    [
+      listAdmins(accessToken, { page: 1, page_size: 1 }, signal),
+      listAdmins(accessToken, { is_active: true, page: 1, page_size: 1 }, signal),
+      listAdminInvitations(accessToken, { status: 'pending', page: 1, page_size: 1 }, signal),
+      listCompanyRequests(accessToken, { status: 'pending', page: 1, page_size: 5 }, signal),
+      listCompanyRequests(accessToken, { status: 'approved', page: 1, page_size: 1 }, signal),
+      listOrganizations(accessToken, { page: 1, page_size: 5 }, signal),
+      listOrganizations(accessToken, { is_active: true, page: 1, page_size: 1 }, signal),
+    ] as const,
+    'SuperAdmin access is required to view this dashboard.',
+    'We couldn’t load the SuperAdmin dashboard. Please try again.',
+  )
 
   const [
     allAdminsRes,
@@ -224,10 +261,6 @@ export async function fetchSuperAdminDashboard(
     activeOrgsRes,
   ] = results
 
-  const partialErrorMessage = rejections.length > 0
-    ? 'Some platform statistics could not be loaded right now. Showing available data.'
-    : null
-
   return {
     metrics: {
       totalAdmins: allAdminsRes.status === 'fulfilled' ? allAdminsRes.value.total : null,
@@ -235,6 +268,44 @@ export async function fetchSuperAdminDashboard(
       pendingAdminInvitations: pendingInvitesRes.status === 'fulfilled' ? pendingInvitesRes.value.total : null,
       pendingCompanyRequests: pendingRequestsRes.status === 'fulfilled' ? pendingRequestsRes.value.total : null,
       approvedCompanyRequests: approvedRequestsRes.status === 'fulfilled' ? approvedRequestsRes.value.total : null,
+      totalOrganizations: allOrgsRes.status === 'fulfilled' ? allOrgsRes.value.total : null,
+      activeOrganizations: activeOrgsRes.status === 'fulfilled' ? activeOrgsRes.value.total : null,
+    },
+    recentPendingRequests: pendingRequestsRes.status === 'fulfilled' ? pendingRequestsRes.value.items : [],
+    recentOrganizations: allOrgsRes.status === 'fulfilled' ? allOrgsRes.value.items : [],
+    partialErrorMessage,
+  }
+}
+
+export async function fetchAdminDashboard(
+  accessToken: string,
+  signal?: AbortSignal,
+): Promise<AdminDashboardData> {
+  const { results, partialErrorMessage } = await settleDashboardQueries(
+    [
+      listCompanyRequests(accessToken, { status: 'pending', page: 1, page_size: 5 }, signal),
+      listCompanyRequests(accessToken, { status: 'approved', page: 1, page_size: 1 }, signal),
+      listCompanyRequests(accessToken, { status: 'rejected', page: 1, page_size: 1 }, signal),
+      listOrganizations(accessToken, { page: 1, page_size: 5 }, signal),
+      listOrganizations(accessToken, { is_active: true, page: 1, page_size: 1 }, signal),
+    ] as const,
+    'Admin access is required to view this dashboard.',
+    'We couldn’t load the Admin dashboard. Please try again.',
+  )
+
+  const [
+    pendingRequestsRes,
+    approvedRequestsRes,
+    rejectedRequestsRes,
+    allOrgsRes,
+    activeOrgsRes,
+  ] = results
+
+  return {
+    metrics: {
+      pendingCompanyRequests: pendingRequestsRes.status === 'fulfilled' ? pendingRequestsRes.value.total : null,
+      approvedCompanyRequests: approvedRequestsRes.status === 'fulfilled' ? approvedRequestsRes.value.total : null,
+      rejectedCompanyRequests: rejectedRequestsRes.status === 'fulfilled' ? rejectedRequestsRes.value.total : null,
       totalOrganizations: allOrgsRes.status === 'fulfilled' ? allOrgsRes.value.total : null,
       activeOrganizations: activeOrgsRes.status === 'fulfilled' ? activeOrgsRes.value.total : null,
     },

@@ -29,6 +29,7 @@ vi.mock('./features/platform/api.js', async (importOriginal) => {
   return {
     ...actual,
     fetchSuperAdminDashboard: vi.fn(),
+    fetchAdminDashboard: vi.fn(),
   }
 })
 
@@ -64,6 +65,9 @@ function LocationProbe() {
       <button type="button" onClick={() => navigate('/platform/superadmin')}>
         Test navigate SuperAdmin
       </button>
+      <button type="button" onClick={() => navigate('/platform/admin')}>
+        Test navigate Admin
+      </button>
     </div>
   )
 }
@@ -93,10 +97,24 @@ const emptyDashboardData: platformApi.SuperAdminDashboardData = {
   partialErrorMessage: null,
 }
 
-describe('Modules 1-7 routing, guards, and bug fixes', () => {
+const emptyAdminDashboardData: platformApi.AdminDashboardData = {
+  metrics: {
+    pendingCompanyRequests: 0,
+    approvedCompanyRequests: 0,
+    rejectedCompanyRequests: 0,
+    totalOrganizations: 0,
+    activeOrganizations: 0,
+  },
+  recentPendingRequests: [],
+  recentOrganizations: [],
+  partialErrorMessage: null,
+}
+
+describe('Modules 1-8 routing, guards, and bug fixes', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockedPlatform.fetchSuperAdminDashboard.mockResolvedValue(emptyDashboardData)
+    mockedPlatform.fetchAdminDashboard.mockResolvedValue(emptyAdminDashboardData)
   })
 
   it('redirects unauthenticated protected routes and /login to /', () => {
@@ -114,6 +132,11 @@ describe('Modules 1-7 routing, guards, and bug fixes', () => {
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
     third.unmount()
+
+    const fourth = renderApp(['/platform/admin'])
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
+    fourth.unmount()
 
     renderApp(['/login'])
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
@@ -351,6 +374,12 @@ describe('Modules 1-7 routing, guards, and bug fixes', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByRole('heading', { name: 'SuperAdmin Dashboard' })).toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: 'Test navigate Admin' }))
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    expect(mockedPlatform.fetchAdminDashboard).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /Go to dashboard/i }))
+    expect(await screen.findByRole('heading', { name: 'SuperAdmin Dashboard' })).toBeInTheDocument()
+
     const profileLinksAgain = await screen.findAllByRole('link', { name: 'My Profile' })
     await user.click(profileLinksAgain[0])
 
@@ -364,7 +393,7 @@ describe('Modules 1-7 routing, guards, and bug fixes', () => {
     expect(document.title).toBe('Sign in · KnowBase AI')
   })
 
-  it('denies non-SuperAdmin users access to /platform/superadmin without calling SuperAdmin APIs', async () => {
+  it('routes Admin login to /platform/admin, supports Profile back navigation, and blocks SuperAdmin route', async () => {
     const user = userEvent.setup()
     mockedAuth.login.mockResolvedValueOnce({
       access_token: 'tok-admin',
@@ -381,18 +410,70 @@ describe('Modules 1-7 routing, guards, and bug fixes', () => {
       },
       memberships: [],
     })
+    mockedAuth.getCurrentUser.mockResolvedValueOnce({
+      id: 'u-admin',
+      username: 'admin1',
+      email: 'admin1@knowbase.ai',
+      full_name: 'Platform Admin',
+      role: 'Admin',
+      organization_id: null,
+      department_id: null,
+    })
 
     renderApp(['/'])
     await user.type(screen.getByLabelText('Email or username'), 'admin1')
     await user.type(screen.getByLabelText('Password'), 'AdminPass1!')
     await user.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/platform/admin')
+
+    const profileLinks = await screen.findAllByRole('link', { name: 'My Profile' })
+    await user.click(profileLinks[0])
+    expect(await screen.findByRole('heading', { name: 'My Profile' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Test navigate SuperAdmin' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(screen.getByText('You do not have permission to view this page.')).toBeInTheDocument()
     expect(mockedPlatform.fetchSuperAdminDashboard).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /Go to dashboard/i }))
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument()
+  })
+
+  it('denies company users access to both /platform/superadmin and /platform/admin', async () => {
+    const user = userEvent.setup()
+    mockedAuth.login.mockResolvedValueOnce({
+      access_token: 'tok-emp',
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: {
+        id: 'u-emp',
+        username: 'emp1',
+        email: 'emp1@acme.com',
+        full_name: 'Employee One',
+        role: null,
+        organization_id: null,
+        department_id: null,
+      },
+      memberships: [
+        { organization_id: 'org-1', name: 'Acme Corp', role: 'Employee', department_id: 'd-1' },
+      ],
+    })
+
+    renderApp(['/'])
+    await user.type(screen.getByLabelText('Email or username'), 'emp1')
+    await user.type(screen.getByLabelText('Password'), 'EmpPass1!')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+
+    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Test navigate Admin' }))
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    expect(mockedPlatform.fetchAdminDashboard).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: /Return home/i }))
     expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
