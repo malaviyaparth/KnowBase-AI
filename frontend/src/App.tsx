@@ -21,6 +21,7 @@ import RegistrationRequestsPage from './pages/onboarding/RegistrationRequestsPag
 import RequestDetailPage from './pages/onboarding/RequestDetailPage.js'
 import OrganizationManagementPage from './pages/platform/OrganizationManagementPage.js'
 import CompanyDashboardPage from './pages/organization/CompanyDashboardPage.js'
+import DepartmentManagementPage from './pages/organization/DepartmentManagementPage.js'
 import type { CompanyRole } from './features/company-dashboard/api.js'
 import './App.css'
 
@@ -346,6 +347,27 @@ function App() {
           <Navigate to="/" replace />
         ) : session.selectedMembership && isCompanyRole(session.selectedMembership.role) ? (
           <CompanyDashboardPage
+            accessToken={session.access_token}
+            user={session.user}
+            membership={session.selectedMembership}
+            onLogout={handleLogout}
+            onSwitchOrganization={session.memberships.length > 1 ? handleNavigateToSelectOrg : undefined}
+            onSessionExpired={handleSessionExpired}
+          />
+        ) : (
+          <ForbiddenView
+            fallbackLabel={getFallbackLabel(session)}
+            onBack={() => navigate(getBackDestination(session), { replace: true })}
+            onLogout={handleLogout}
+          />
+        )}
+      />
+      <Route
+        path="/org/departments"
+        element={!session ? (
+          <Navigate to="/" replace />
+        ) : session.selectedMembership && isCompanyRole(session.selectedMembership.role) && session.selectedMembership.role !== 'Employee' ? (
+          <DepartmentManagementPage
             accessToken={session.access_token}
             user={session.user}
             membership={session.selectedMembership}
