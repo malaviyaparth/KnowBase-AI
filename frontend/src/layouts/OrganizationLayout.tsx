@@ -37,7 +37,7 @@ function getNavItems(role: CompanyRole): NavItem[] {
   if (role !== 'Employee') {
     items.push(
       { label: 'Departments', icon: Building2, to: '/org/departments' },
-      { label: 'Members', icon: Users, to: '/org/members', upcoming: true },
+      { label: 'Members', icon: Users, to: '/org/members' },
       { label: 'Invitations', icon: ClipboardList, to: '/org/invitations', upcoming: true },
     )
   }

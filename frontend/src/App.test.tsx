@@ -12,6 +12,7 @@ import * as companyRequestsApi from './features/company-requests/api.js'
 import * as platformApi from './features/platform/api.js'
 import * as companyDashboardApi from './features/company-dashboard/api.js'
 import * as departmentsApi from './features/departments/api.js'
+import * as membersApi from './features/members/api.js'
 
 vi.mock('./api/auth.js', () => ({
   login: vi.fn(),
@@ -52,6 +53,13 @@ vi.mock('./features/departments/api.js', () => ({
   updateDepartment: vi.fn(),
 }))
 
+vi.mock('./features/members/api.js', () => ({
+  getMember: vi.fn(),
+  listMembers: vi.fn(),
+  removeMember: vi.fn(),
+  setMemberStatus: vi.fn(),
+}))
+
 vi.mock('./features/company-requests/api.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./features/company-requests/api.js')>()
   return {
@@ -76,6 +84,7 @@ const mockedCompanyRequests = vi.mocked(companyRequestsApi)
 const mockedPlatform = vi.mocked(platformApi)
 const mockedCompanyDashboard = vi.mocked(companyDashboardApi)
 const mockedDepartments = vi.mocked(departmentsApi)
+const mockedMembers = vi.mocked(membersApi)
 
 function makeAxiosError(status: number, detail?: string): AxiosError {
   const headers = new AxiosHeaders()
@@ -122,6 +131,9 @@ function LocationProbe() {
       </button>
       <button type="button" onClick={() => navigate('/org/departments')}>
         Test navigate Departments
+      </button>
+      <button type="button" onClick={() => navigate('/org/members')}>
+        Test navigate Members
       </button>
     </div>
   )
@@ -176,6 +188,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
       partialErrorMessage: null,
     })
     mockedDepartments.listDepartments.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
+    mockedMembers.listMembers.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
     mockedAdmins.listAdmins.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
     mockedAdmins.listAdminInvitations.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
   })
@@ -867,6 +880,9 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.click(screen.getByRole('button', { name: 'Test navigate Departments' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(mockedDepartments.listDepartments).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Test navigate Members' }))
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    expect(mockedMembers.listMembers).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Test navigate Organizations' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(mockedPlatform.listOrganizations).toHaveBeenCalledTimes(2)

@@ -68,7 +68,8 @@ describe('CompanyDashboardPage (Module 14)', () => {
 
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Departments' })).toHaveAttribute('href', '/org/departments')
-    for (const item of ['Members', 'Invitations']) {
+    expect(screen.getByRole('link', { name: 'Members' })).toHaveAttribute('href', '/org/members')
+    for (const item of ['Invitations']) {
       expect(screen.getAllByText(item).some((element) => element.closest('[aria-disabled="true"]'))).toBe(true)
     }
     expect(screen.getAllByRole('link', { name: 'Profile' }).length).toBeGreaterThan(0)
