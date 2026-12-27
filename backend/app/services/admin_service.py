@@ -10,10 +10,39 @@ from app.models.user import User
 from app.repositories.action_token_repository import ActionTokenRepository
 from app.repositories.user_repository import UserRepository
 from app.services import token_service
-from app.services.email_service import enqueue_activation_email
+from app.services.email_service import EmailDeliveryError, enqueue_activation_email
 
 repo = UserRepository()
 token_repo = ActionTokenRepository()
+
+
+def _send_admin_invite_and_commit(
+    db: Session,
+    background_tasks: BackgroundTasks,
+    token: ActionToken,
+    raw_token: str,
+) -> ActionToken:
+    """Deliver the admin invite immediately and roll back the token if delivery fails."""
+    try:
+        enqueue_activation_email(
+            background_tasks,
+            to_email=token.email,
+            purpose=ActionTokenPurpose.ADMIN_INVITE,
+            raw_token=raw_token,
+            full_name=getattr(token, "full_name", None),
+            role_name="Admin",
+            deliver_now=True,
+            raise_on_error=True,
+        )
+    except EmailDeliveryError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to send invitation email. Check SMTP configuration and try again.",
+        ) from exc
+    db.commit()
+    db.refresh(token)
+    return token
 
 
 def create_admin_invitation(
@@ -35,16 +64,9 @@ def create_admin_invitation(
         email=normalized_email,
         role_id=RoleEnum.ADMIN.value,
         invited_by=superadmin.id,
-        commit=True,
+        commit=False,
     )
-    enqueue_activation_email(
-        background_tasks,
-        to_email=token.email,
-        purpose=ActionTokenPurpose.ADMIN_INVITE,
-        raw_token=raw_token,
-        role_name="Admin",
-    )
-    return token
+    return _send_admin_invite_and_commit(db, background_tasks, token, raw_token)
 
 
 def list_admin_invitations(
@@ -78,16 +100,8 @@ def resend_admin_invitation(
             detail="Email already belongs to an existing account",
         )
 
-    new_token, raw_token = token_service.resend_token(db, token_id=invitation_id, commit=True)
-    enqueue_activation_email(
-        background_tasks,
-        to_email=new_token.email,
-        purpose=ActionTokenPurpose.ADMIN_INVITE,
-        raw_token=raw_token,
-        full_name=new_token.full_name,
-        role_name="Admin",
-    )
-    return new_token
+    new_token, raw_token = token_service.resend_token(db, token_id=invitation_id, commit=False)
+    return _send_admin_invite_and_commit(db, background_tasks, new_token, raw_token)
 
 
 def revoke_admin_invitation(db: Session, invitation_id: UUID) -> None:

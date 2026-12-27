@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core import config
 from app.core.database import close_database, connect_database
 from app.core.redis import close_redis, connect_redis
 from app.api.routes.activation import router as activation_router
@@ -17,9 +19,36 @@ from app.api.routes.members import router as members_router
 from app.api.routes.superadmin_admins import router as superadmin_admins_router
 
 
+def _configure_app_logging() -> None:
+    app_logger = logging.getLogger("app")
+    if app_logger.level == logging.NOTSET:
+        app_logger.setLevel(logging.INFO)
+    if not app_logger.handlers and not logging.getLogger().handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+        app_logger.addHandler(handler)
+
+
+def _log_email_backend_status() -> None:
+    app_logger = logging.getLogger("app.startup")
+    config.refresh_email_settings()
+    if config.EMAIL_BACKEND == "smtp":
+        if not config.SMTP_HOST:
+            app_logger.warning("EMAIL_BACKEND=smtp is set, but SMTP_HOST is empty.")
+        else:
+            app_logger.info("Email backend configured: smtp (host=%s, port=%s)", config.SMTP_HOST, config.SMTP_PORT)
+    else:
+        app_logger.warning(
+            "Email backend is %r; activation and invitation emails will NOT be sent via SMTP.",
+            config.EMAIL_BACKEND,
+        )
+
+
 # Redis and PostgreSQL lifecycle management
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    _configure_app_logging()
+    _log_email_backend_status()
 
     # Connect PostgreSQL first, then keep Redis lifecycle independent
     await connect_database()

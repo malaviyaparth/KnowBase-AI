@@ -28,6 +28,10 @@ class EmailPayload:
     purpose: str
 
 
+class EmailDeliveryError(RuntimeError):
+    """Raised when an outgoing email cannot be delivered."""
+
+
 class EmailBackend(Protocol):
     """Transport abstraction for sending rendered emails."""
 
@@ -55,12 +59,21 @@ class SMTPEmailBackend:
         self.timeout = timeout
 
     def send(self, payload: EmailPayload) -> None:
-        if not self.host:
+        host = self.host.strip()
+        from_email = _sanitize_header(self.from_email)
+        username = self.username.strip()
+        password = self.password.strip()
+
+        if not host:
             raise RuntimeError("SMTP_HOST is not configured")
+        if not from_email:
+            raise RuntimeError("SMTP_FROM is not configured")
+        if bool(username) != bool(password):
+            raise RuntimeError("Both SMTP_USER and SMTP_PASSWORD must be configured together")
 
         msg = EmailMessage()
         msg["Subject"] = _sanitize_header(payload.subject)
-        msg["From"] = _sanitize_header(self.from_email)
+        msg["From"] = from_email
         msg["To"] = _sanitize_header(payload.to_email)
         msg.set_content(payload.text_body)
         msg.add_alternative(payload.html_body, subtype="html")
@@ -68,23 +81,25 @@ class SMTPEmailBackend:
         tls_context = ssl.create_default_context()
         if self.port == 465:
             with smtplib.SMTP_SSL(
-                self.host,
+                host,
                 self.port,
                 context=tls_context,
                 timeout=self.timeout,
             ) as server:
-                if self.username and self.password:
-                    server.login(self.username, self.password)
+                if username and password:
+                    server.login(username, password)
                 server.send_message(msg)
+            logger.info("SMTP email sent (purpose=%s)", payload.purpose)
             return
 
-        with smtplib.SMTP(self.host, self.port, timeout=self.timeout) as server:
+        with smtplib.SMTP(host, self.port, timeout=self.timeout) as server:
             server.ehlo()
             server.starttls(context=tls_context)
             server.ehlo()
-            if self.username and self.password:
-                server.login(self.username, self.password)
+            if username and password:
+                server.login(username, password)
             server.send_message(msg)
+        logger.info("SMTP email sent (purpose=%s)", payload.purpose)
 
 
 @dataclass
@@ -96,8 +111,8 @@ class ConsoleEmailBackend:
     def send(self, payload: EmailPayload) -> None:
         self.sent_messages.append(payload)
         # Never log tokens or activation links (AGENTS.md).
-        logger.info(
-            "Console email dispatched (purpose=%s, subject=%s)",
+        logger.warning(
+            "Email backend is 'console'; email NOT sent via SMTP (purpose=%s, subject=%s)",
             payload.purpose,
             _sanitize_header(payload.subject),
         )
@@ -113,6 +128,7 @@ def get_console_backend() -> ConsoleEmailBackend:
 
 def get_email_backend() -> EmailBackend:
     """Resolve the active email backend from configuration."""
+    config.refresh_email_settings()
     if config.EMAIL_BACKEND == "smtp":
         return SMTPEmailBackend(
             host=config.SMTP_HOST,
@@ -120,6 +136,11 @@ def get_email_backend() -> EmailBackend:
             username=config.SMTP_USER,
             password=config.SMTP_PASSWORD,
             from_email=config.SMTP_FROM,
+        )
+    if config.EMAIL_BACKEND != "console":
+        logger.warning(
+            "Unknown EMAIL_BACKEND=%r; falling back to console backend",
+            config.EMAIL_BACKEND,
         )
     return _console_backend
 
@@ -250,8 +271,10 @@ def send_activation_email(
     expire_hours: int | None = None,
     frontend_url: str | None = None,
     backend: EmailBackend | None = None,
+    raise_on_error: bool = False,
 ) -> bool:
     """Render and send a one-time activation email, logging failures without secrets."""
+    transport = backend or get_email_backend()
     payload = render_activation_email(
         to_email=to_email,
         purpose=purpose,
@@ -262,13 +285,14 @@ def send_activation_email(
         expire_hours=expire_hours,
         frontend_url=frontend_url,
     )
-    transport = backend or get_email_backend()
     try:
         transport.send(payload)
         return True
-    except Exception:
+    except Exception as exc:
         # Never log raw tokens, activation links, or credentials.
         logger.exception("Failed to send activation email (purpose=%s)", payload.purpose)
+        if raise_on_error:
+            raise EmailDeliveryError("Failed to deliver activation email") from exc
         return False
 
 
@@ -284,8 +308,25 @@ def enqueue_activation_email(
     expire_hours: int | None = None,
     frontend_url: str | None = None,
     backend: EmailBackend | None = None,
+    deliver_now: bool = False,
+    raise_on_error: bool = False,
 ) -> None:
-    """Schedule one-time activation email delivery via FastAPI BackgroundTasks."""
+    """Deliver immediately or schedule one-time activation email via FastAPI BackgroundTasks."""
+    if deliver_now:
+        send_activation_email(
+            to_email=to_email,
+            purpose=purpose,
+            raw_token=raw_token,
+            full_name=full_name,
+            company_name=company_name,
+            role_name=role_name,
+            expire_hours=expire_hours,
+            frontend_url=frontend_url,
+            backend=backend,
+            raise_on_error=raise_on_error,
+        )
+        return
+
     background_tasks.add_task(
         send_activation_email,
         to_email=to_email,

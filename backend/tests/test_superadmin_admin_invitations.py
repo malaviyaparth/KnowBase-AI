@@ -330,3 +330,50 @@ def test_resend_and_revoke_admin_invitations(client, admin_env):
     db.commit()
     assert client.post(f"/api/superadmin/admins/invitations/{other_tok.id}/resend", headers=sa_headers).status_code == 404
     assert client.delete(f"/api/superadmin/admins/invitations/{other_tok.id}", headers=sa_headers).status_code == 404
+
+
+def test_admin_invitation_delivery_failure_returns_502_and_rolls_back(client, admin_env, monkeypatch):
+    db, _, console, superadmin, _, _ = admin_env
+    sa_token, _ = create_access_token(superadmin)
+    sa_headers = {"Authorization": f"Bearer {sa_token}"}
+
+    # First create a working pending invitation so we can also test resend rollback.
+    ok_resp = client.post(
+        "/api/superadmin/admins/invitations",
+        json={"email": "pending_before_fail@knowbase.ai"},
+        headers=sa_headers,
+    )
+    assert ok_resp.status_code == 201
+    existing_inv_id = ok_resp.json()["id"]
+    existing_raw_token = _extract_token_from_email(console.sent_messages[0])
+
+    class BrokenBackend:
+        def send(self, payload):
+            raise ConnectionError("SMTP connection failed")
+
+    monkeypatch.setattr(email_service, "get_email_backend", lambda: BrokenBackend())
+
+    # Create fails with 502 and leaves no pending invitation in DB.
+    fail_create = client.post(
+        "/api/superadmin/admins/invitations",
+        json={"email": "unsent_admin@knowbase.ai"},
+        headers=sa_headers,
+    )
+    assert fail_create.status_code == 502
+    assert "Unable to send invitation email" in fail_create.json()["detail"]
+    db.expire_all()
+    assert db.scalar(select(ActionToken).where(ActionToken.email == "unsent_admin@knowbase.ai")) is None
+
+    # Resend fails with 502 and leaves the original invitation pending & valid.
+    fail_resend = client.post(
+        f"/api/superadmin/admins/invitations/{existing_inv_id}/resend",
+        headers=sa_headers,
+    )
+    assert fail_resend.status_code == 502
+    db.expire_all()
+    tokens_for_existing = db.scalars(
+        select(ActionToken).where(ActionToken.email == "pending_before_fail@knowbase.ai")
+    ).all()
+    assert len(tokens_for_existing) == 1
+    assert tokens_for_existing[0].revoked_at is None
+    assert client.post("/api/activation/validate", json={"token": existing_raw_token}).status_code == 200

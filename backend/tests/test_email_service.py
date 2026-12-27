@@ -1,8 +1,10 @@
 import logging
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi import BackgroundTasks
 
+from app.core import config
 from app.core.constants import ActionTokenPurpose
 from app.services import email_service
 from app.services.token_service import build_activation_link
@@ -132,3 +134,86 @@ def test_console_backend_and_background_tasks_never_log_tokens(caplog):
     assert secret_token in console.sent_messages[0].text_body
     assert secret_token not in caplog.text
     assert "/activate#token=" not in caplog.text
+    assert "console" in caplog.text.lower()
+
+
+def test_smtp_backend_rejects_partial_auth_credentials():
+    backend = email_service.SMTPEmailBackend(
+        host="smtp.example.com",
+        port=587,
+        username="mailer@example.com",
+        password="",
+        from_email="no-reply@example.com",
+    )
+    payload = email_service.render_activation_email(
+        to_email="user@example.com",
+        purpose=ActionTokenPurpose.ADMIN_INVITE,
+        raw_token="tok-partial",
+    )
+    with pytest.raises(RuntimeError, match="SMTP_USER and SMTP_PASSWORD"):
+        backend.send(payload)
+
+
+def test_send_activation_email_can_raise_on_error_without_leaking_secrets(caplog):
+    class BrokenBackend:
+        def send(self, payload):
+            raise ConnectionError("SMTP unreachable")
+
+    secret_token = "SECRET_RAISE_TOKEN_XYZ"
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(email_service.EmailDeliveryError):
+            email_service.send_activation_email(
+                to_email="user@example.com",
+                purpose=ActionTokenPurpose.ADMIN_INVITE,
+                raw_token=secret_token,
+                backend=BrokenBackend(),
+                raise_on_error=True,
+            )
+
+    assert "Failed to send activation email" in caplog.text
+    assert secret_token not in caplog.text
+    assert "/activate#token=" not in caplog.text
+
+
+def test_refresh_email_settings_reloads_modified_dotenv_and_resolves_backend(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("EMAIL_BACKEND=console\n", encoding="utf-8")
+
+    saved_attrs = {
+        "EMAIL_BACKEND": config.EMAIL_BACKEND,
+        "SMTP_HOST": config.SMTP_HOST,
+        "SMTP_PORT": config.SMTP_PORT,
+        "SMTP_USER": config.SMTP_USER,
+        "SMTP_PASSWORD": config.SMTP_PASSWORD,
+        "SMTP_FROM": config.SMTP_FROM,
+        "FRONTEND_URL": config.FRONTEND_URL,
+        "INVITE_EXPIRE_HOURS": config.INVITE_EXPIRE_HOURS,
+        "PASSWORD_RESET_EXPIRE_HOURS": config.PASSWORD_RESET_EXPIRE_HOURS,
+        "_env_file_mtime_ns": config._env_file_mtime_ns,
+    }
+    try:
+        monkeypatch.setattr(config, "ENV_FILE_PATH", env_file)
+        monkeypatch.setattr(config, "_env_file_mtime_ns", None)
+
+        import os
+
+        assert isinstance(email_service.get_email_backend(), email_service.ConsoleEmailBackend)
+
+        prev_mtime = env_file.stat().st_mtime_ns
+        env_file.write_text(
+            "EMAIL_BACKEND=smtp\n"
+            "SMTP_HOST=smtp.example.com\n"
+            "SMTP_PORT=587\n"
+            "SMTP_USER=bot@example.com\n"
+            "SMTP_PASSWORD=app-pass\n"
+            "SMTP_FROM=bot@example.com\n",
+            encoding="utf-8",
+        )
+        os.utime(env_file, ns=(prev_mtime + 1_000_000, prev_mtime + 1_000_000))
+        backend = email_service.get_email_backend()
+        assert isinstance(backend, email_service.SMTPEmailBackend)
+        assert backend.host == "smtp.example.com"
+        assert backend.username == "bot@example.com"
+    finally:
+        for attr, value in saved_attrs.items():
+            setattr(config, attr, value)
