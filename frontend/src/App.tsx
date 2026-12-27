@@ -20,6 +20,8 @@ import CompanyRegistrationPage from './pages/onboarding/CompanyRegistrationPage.
 import RegistrationRequestsPage from './pages/onboarding/RegistrationRequestsPage.js'
 import RequestDetailPage from './pages/onboarding/RequestDetailPage.js'
 import OrganizationManagementPage from './pages/platform/OrganizationManagementPage.js'
+import CompanyDashboardPage from './pages/organization/CompanyDashboardPage.js'
+import type { CompanyRole } from './features/company-dashboard/api.js'
 import './App.css'
 
 export type AuthSession = LoginResponse & {
@@ -36,7 +38,14 @@ function getAuthenticatedLandingPath(session: AuthSession): string | null {
   if (session.memberships.length > 1 && !session.selectedMembership) {
     return '/select-organization'
   }
+  if (session.selectedMembership && isCompanyRole(session.selectedMembership.role)) {
+    return '/org'
+  }
   return null
+}
+
+function isCompanyRole(role: string): role is CompanyRole {
+  return role === 'CompanyOwner' || role === 'HR' || role === 'Manager' || role === 'Employee'
 }
 
 function ForbiddenView({
@@ -96,7 +105,7 @@ function App() {
       navigate('/platform/admin')
       return
     }
-    navigate(nextSession.memberships.length > 1 ? '/select-organization' : '/')
+    navigate(nextSession.memberships.length > 1 ? '/select-organization' : nextSession.selectedMembership ? '/org' : '/')
   }
 
   const handleOrganizationSelected = (result: SelectOrganizationResponse) => {
@@ -107,6 +116,7 @@ function App() {
       expires_in: result.expires_in,
       selectedMembership: result.membership,
     } : current)
+    navigate('/org', { replace: true })
   }
 
   const handleProfileUpdated = useCallback((updatedUser: CurrentUserResponse) => {
@@ -163,7 +173,7 @@ function App() {
     <Routes>
       <Route
         path="/"
-        element={rootRedirect && session?.user.role ? (
+        element={rootRedirect && session && (session.user.role || session.selectedMembership || session.memberships.length > 1) ? (
           <Navigate to={rootRedirect} replace />
         ) : (
           <LoginPage
@@ -329,6 +339,27 @@ function App() {
             onProfileUpdated={handleProfileUpdated}
           />
         ) : <Navigate to="/" replace />}
+      />
+      <Route
+        path="/org"
+        element={!session ? (
+          <Navigate to="/" replace />
+        ) : session.selectedMembership && isCompanyRole(session.selectedMembership.role) ? (
+          <CompanyDashboardPage
+            accessToken={session.access_token}
+            user={session.user}
+            membership={session.selectedMembership}
+            onLogout={handleLogout}
+            onSwitchOrganization={session.memberships.length > 1 ? handleNavigateToSelectOrg : undefined}
+            onSessionExpired={handleSessionExpired}
+          />
+        ) : (
+          <ForbiddenView
+            fallbackLabel={getFallbackLabel(session)}
+            onBack={() => navigate(getBackDestination(session), { replace: true })}
+            onLogout={handleLogout}
+          />
+        )}
       />
       <Route
         path="/select-organization"

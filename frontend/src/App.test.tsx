@@ -10,6 +10,7 @@ import * as authApi from './api/auth.js'
 import * as adminsApi from './features/admins/api.js'
 import * as companyRequestsApi from './features/company-requests/api.js'
 import * as platformApi from './features/platform/api.js'
+import * as companyDashboardApi from './features/company-dashboard/api.js'
 
 vi.mock('./api/auth.js', () => ({
   login: vi.fn(),
@@ -37,6 +38,11 @@ vi.mock('./features/platform/api.js', async (importOriginal) => {
   }
 })
 
+vi.mock('./features/company-dashboard/api.js', () => ({
+  fetchCompanyDashboard: vi.fn(),
+  CompanyDashboardAccessError: class CompanyDashboardAccessError extends Error {},
+}))
+
 vi.mock('./features/company-requests/api.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./features/company-requests/api.js')>()
   return {
@@ -59,6 +65,7 @@ const mockedActivation = vi.mocked(activationApi)
 const mockedAdmins = vi.mocked(adminsApi)
 const mockedCompanyRequests = vi.mocked(companyRequestsApi)
 const mockedPlatform = vi.mocked(platformApi)
+const mockedCompanyDashboard = vi.mocked(companyDashboardApi)
 
 function makeAxiosError(status: number, detail?: string): AxiosError {
   const headers = new AxiosHeaders()
@@ -150,6 +157,11 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     vi.clearAllMocks()
     mockedPlatform.fetchSuperAdminDashboard.mockResolvedValue(emptyDashboardData)
     mockedPlatform.fetchAdminDashboard.mockResolvedValue(emptyAdminDashboardData)
+    mockedCompanyDashboard.fetchCompanyDashboard.mockResolvedValue({
+      metrics: { departments: 0, members: 0, pendingInvitations: 0 },
+      departmentName: null,
+      partialErrorMessage: null,
+    })
     mockedAdmins.listAdmins.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
     mockedAdmins.listAdminInvitations.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
   })
@@ -233,10 +245,10 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.click(screen.getByLabelText(/Acme Corp/i))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    expect(await screen.findByRole('heading', { name: 'Organization selected' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Company Dashboard' })).toBeInTheDocument()
 
     mockedAuth.getCurrentUser.mockRejectedValueOnce(makeAxiosError(500, 'Down'))
-    await user.click(screen.getByRole('button', { name: 'View My Profile' }))
+    await user.click(screen.getAllByRole('link', { name: 'My Profile' })[0])
 
     expect(await screen.findByRole('heading', { name: 'My Profile' })).toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable/i)
@@ -274,8 +286,8 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     expect(await screen.findByText('Your profile has been updated.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
-    expect(await screen.findByText(/Welcome, Updated Multi User/)).toBeInTheDocument()
-    expect(screen.getByText(/Active workspace: Acme Corp \(CompanyOwner\)/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Welcome, Updated Multi User' })).toBeInTheDocument()
+    expect(screen.getByText('Company Owner')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Switch organization' }))
     expect(await screen.findByRole('heading', { name: 'Select your organization' })).toBeInTheDocument()
@@ -526,14 +538,14 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.type(screen.getByLabelText('Password'), 'EmpPass1!')
     await user.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Company Dashboard' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Test navigate Admin' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(mockedPlatform.fetchAdminDashboard).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: /Return home/i }))
-    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Company Dashboard' })).toBeInTheDocument()
   })
 
   it('shows terminal conflict state when 409 is not a username conflict', async () => {
@@ -716,7 +728,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.type(screen.getByLabelText('Password'), 'EmpPass1!')
     await user.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Company Dashboard' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Test navigate Requests' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Test navigate RequestDetail' }))
@@ -837,7 +849,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.type(screen.getByLabelText('Password'), 'EmpPass1!')
     await user.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByRole('heading', { name: /You’re signed in/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Company Dashboard' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Test navigate Organizations' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(mockedPlatform.listOrganizations).toHaveBeenCalledTimes(2)
