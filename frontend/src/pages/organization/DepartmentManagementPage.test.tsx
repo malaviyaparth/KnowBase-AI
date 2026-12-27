@@ -83,7 +83,7 @@ describe('DepartmentManagementPage (Module 15)', () => {
     expect(screen.getByRole('link', { name: 'Departments' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getAllByRole('link', { name: 'Profile' }).length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Members' })).toHaveAttribute('href', '/org/members')
-    expect(screen.getAllByText('Invitations').every((element) => element.closest('[aria-disabled="true"]'))).toBe(true)
+    expect(screen.getByRole('link', { name: 'Invitations' })).toHaveAttribute('href', '/org/invitations')
     expect(document.title).toBe('Acme Research Departments · KnowBase AI')
   })
 

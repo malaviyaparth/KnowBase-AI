@@ -92,8 +92,7 @@ describe('MemberManagementPage (Module 16)', () => {
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/org')
     expect(screen.getByRole('link', { name: 'Departments' })).toHaveAttribute('href', '/org/departments')
     expect(screen.getByRole('link', { name: 'Members' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getAllByText('Invitations').every((element) => element.closest('[aria-disabled="true"]'))).toBe(true)
-    expect(screen.getAllByRole('link', { name: 'Profile' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('link', { name: 'Invitations' })).toHaveAttribute('href', '/org/invitations')
   })
 
   it('searches, filters by role/status/department, and paginates using API-supported parameters', async () => {

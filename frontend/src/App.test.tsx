@@ -13,6 +13,7 @@ import * as platformApi from './features/platform/api.js'
 import * as companyDashboardApi from './features/company-dashboard/api.js'
 import * as departmentsApi from './features/departments/api.js'
 import * as membersApi from './features/members/api.js'
+import * as invitationApi from './features/members/invitations.js'
 
 vi.mock('./api/auth.js', () => ({
   login: vi.fn(),
@@ -77,6 +78,13 @@ vi.mock('./features/admins/api.js', async (importOriginal) => {
   }
 })
 
+vi.mock('./features/members/invitations.js', () => ({
+  createMemberInvitation: vi.fn(),
+  listMemberInvitations: vi.fn(),
+  resendMemberInvitation: vi.fn(),
+  revokeMemberInvitation: vi.fn(),
+}))
+
 const mockedAuth = vi.mocked(authApi)
 const mockedActivation = vi.mocked(activationApi)
 const mockedAdmins = vi.mocked(adminsApi)
@@ -85,6 +93,7 @@ const mockedPlatform = vi.mocked(platformApi)
 const mockedCompanyDashboard = vi.mocked(companyDashboardApi)
 const mockedDepartments = vi.mocked(departmentsApi)
 const mockedMembers = vi.mocked(membersApi)
+const mockedInvitations = vi.mocked(invitationApi)
 
 function makeAxiosError(status: number, detail?: string): AxiosError {
   const headers = new AxiosHeaders()
@@ -134,6 +143,9 @@ function LocationProbe() {
       </button>
       <button type="button" onClick={() => navigate('/org/members')}>
         Test navigate Members
+      </button>
+      <button type="button" onClick={() => navigate('/org/invitations')}>
+        Test navigate Invitations
       </button>
     </div>
   )
@@ -191,6 +203,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     mockedMembers.listMembers.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
     mockedAdmins.listAdmins.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
     mockedAdmins.listAdminInvitations.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
+    mockedInvitations.listMemberInvitations.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
   })
 
   it('redirects unauthenticated protected routes and /login to /', () => {
@@ -883,6 +896,9 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     await user.click(screen.getByRole('button', { name: 'Test navigate Members' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(mockedMembers.listMembers).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Test navigate Invitations' }))
+    expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    expect(mockedInvitations.listMemberInvitations).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Test navigate Organizations' }))
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
     expect(mockedPlatform.listOrganizations).toHaveBeenCalledTimes(2)
