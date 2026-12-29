@@ -14,7 +14,7 @@
 
 input[type="password"]::-ms-reveal {
     display: none;
-}\\\\\\\\
+}
 
 html {
   min-width: 320px;
