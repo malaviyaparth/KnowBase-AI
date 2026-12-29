@@ -1,6 +1,6 @@
 import { MemoryRouter } from 'react-router-dom'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '../../api/axios.js'
@@ -36,7 +36,13 @@ function mockStats({ departments = 4, members = 18, invitations = 3 } = {}) {
   })
 }
 
-function renderDashboard(role: string, departmentId: string | null = null, onLogout = vi.fn(), onSessionExpired = vi.fn()) {
+function renderDashboard(
+  role: string,
+  departmentId: string | null = null,
+  onLogout = vi.fn(),
+  onSessionExpired = vi.fn(),
+  onSwitchOrganization = vi.fn(),
+) {
   return render(
     <MemoryRouter initialEntries={['/org']}>
       <CompanyDashboardPage
@@ -44,6 +50,7 @@ function renderDashboard(role: string, departmentId: string | null = null, onLog
         user={user}
         membership={membership(role, departmentId)}
         onLogout={onLogout}
+        onSwitchOrganization={onSwitchOrganization}
         onSessionExpired={onSessionExpired}
       />
     </MemoryRouter>,
@@ -55,8 +62,10 @@ describe('CompanyDashboardPage (Module 14)', () => {
 
   it('shows organization, owner identity, real organization totals, and workspace navigation', async () => {
     const user = userEvent.setup()
+    const onLogout = vi.fn()
+    const onSwitchOrganization = vi.fn()
     mockStats()
-    renderDashboard('CompanyOwner')
+    renderDashboard('CompanyOwner', null, onLogout, vi.fn(), onSwitchOrganization)
 
     expect((await screen.findAllByText('Acme Research')).length).toBeGreaterThan(0)
     expect(screen.getByRole('heading', { name: 'Welcome, Riley Member' })).toBeInTheDocument()
@@ -71,12 +80,21 @@ describe('CompanyDashboardPage (Module 14)', () => {
     expect(screen.getByRole('link', { name: 'Members' })).toHaveAttribute('href', '/org/members')
     expect(screen.getByRole('link', { name: 'Invitations' })).toHaveAttribute('href', '/org/invitations')
 
-    expect(screen.getAllByRole('link', { name: 'Profile' }).length).toBeGreaterThan(0)
+    const topbar = screen.getByRole('banner')
+    expect(within(topbar).queryByRole('link', { name: /profile/i })).not.toBeInTheDocument()
+    const sidebar = screen.getByRole('complementary', { name: 'Organization workspace sidebar' })
+    expect(within(sidebar).getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/profile')
     expect(document.title).toBe('Acme Research Dashboard · KnowBase AI')
+
+    await user.click(within(topbar).getByRole('button', { name: 'Switch organization' }))
+    expect(onSwitchOrganization).toHaveBeenCalledOnce()
+    await user.click(within(topbar).getByRole('button', { name: 'Sign out' }))
+    expect(onLogout).toHaveBeenCalledOnce()
 
     const menuButton = screen.getByRole('button', { name: 'Open navigation menu' })
     await user.click(menuButton)
     expect(menuButton).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getAllByRole('link', { name: 'Profile' })).toHaveLength(2)
     await user.click(screen.getByRole('button', { name: 'Close navigation menu' }))
     expect(menuButton).toHaveAttribute('aria-expanded', 'false')
   })

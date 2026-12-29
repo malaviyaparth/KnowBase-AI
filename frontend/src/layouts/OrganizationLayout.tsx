@@ -172,9 +172,6 @@ export function OrganizationLayout({
                 <Building2 size={16} aria-hidden="true" /><span className="organization-action-text">Switch organization</span>
               </button>
             )}
-            <Link className="organization-topbar-action" to="/profile" aria-label="My Profile">
-              <UserRound size={16} aria-hidden="true" /><span className="organization-action-text">Profile</span>
-            </Link>
             <button className="organization-topbar-action" type="button" onClick={onLogout} aria-label="Sign out">
               <LogOut size={16} aria-hidden="true" /><span className="organization-action-text">Sign out</span>
             </button>
