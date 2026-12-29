@@ -1,4 +1,5 @@
 from app.models.action_token import ActionToken
+from app.models.auth_session import AuthSession
 from app.models.company_registration_request import CompanyRegistrationRequest
 from app.models.department import Department
 from app.models.membership import Membership
@@ -9,6 +10,7 @@ from app.models.user import User
 
 __all__ = [
     "ActionToken",
+    "AuthSession",
     "CompanyRegistrationRequest",
     "Department",
     "Membership",

@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import dotenv_values, load_dotenv
 
@@ -60,7 +61,10 @@ def refresh_email_settings(*, env_path: Path | None = None, force: bool = False)
 
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
+REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "30"))
+if min(ACCESS_TOKEN_EXPIRE_MINUTES, REFRESH_TOKEN_EXPIRE_DAYS) <= 0:
+    raise RuntimeError("Authentication lifetimes must be positive")
 REDIS_URL = os.getenv("REDIS_URL", "")
 LOGIN_RATE_LIMIT_ATTEMPTS = int(os.getenv("LOGIN_RATE_LIMIT_ATTEMPTS", "5"))
 LOGIN_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("LOGIN_RATE_LIMIT_WINDOW_SECONDS", "60"))
@@ -75,6 +79,17 @@ INVITE_EXPIRE_HOURS = 48
 PASSWORD_RESET_EXPIRE_HOURS = 1
 EMAIL_BACKEND = "console"
 _apply_email_settings()
+
+# Keep the trusted browser origin independent of email settings hot reloads.
+AUTH_ORIGIN = FRONTEND_URL
+_origin = urlsplit(AUTH_ORIGIN)
+if not _origin.hostname or _origin.path or _origin.query or _origin.fragment or _origin.username:
+    raise RuntimeError("FRONTEND_URL must be an explicit origin")
+COOKIE_SECURE = _origin.scheme == "https"
+if not COOKIE_SECURE and not (
+    _origin.scheme == "http" and _origin.hostname in {"localhost", "127.0.0.1", "::1"}
+):
+    raise RuntimeError("FRONTEND_URL must use HTTPS outside local development")
 
 FORGOT_PASSWORD_RATE_LIMIT_ATTEMPTS = int(os.getenv("FORGOT_PASSWORD_RATE_LIMIT_ATTEMPTS", "3"))
 FORGOT_PASSWORD_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("FORGOT_PASSWORD_RATE_LIMIT_WINDOW_SECONDS", "3600"))

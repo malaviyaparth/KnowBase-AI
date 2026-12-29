@@ -1,4 +1,5 @@
 import api from './axios.js'
+import { withCookieLock } from './session.js'
 
 export type LoginRequest = {
   identifier: string
@@ -73,7 +74,7 @@ export async function changePassword(
 }
 
 export async function login(credentials: LoginRequest): Promise<LoginResponse> {
-  const response = await api.post<LoginResponse>('/api/auth/login', credentials)
+  const response = await withCookieLock(() => api.post<LoginResponse>('/api/auth/login', credentials, { timeout: 15000 }))
   return response.data
 }
 

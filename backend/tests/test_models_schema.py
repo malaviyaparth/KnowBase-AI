@@ -31,6 +31,7 @@ def test_all_tables_and_mappers_configure_cleanly():
         "users",
         "memberships",
         "action_tokens",
+        "auth_sessions",
         "company_registration_requests",
         "registration_documents",
     }
@@ -185,6 +186,7 @@ def test_alembic_offline_upgrade_and_downgrade_sql(capsys):
     assert "CREATE TABLE registration_documents" in upgrade_sql
     assert "CREATE TABLE memberships" in upgrade_sql
     assert "CREATE TABLE action_tokens" in upgrade_sql
+    assert "CREATE TABLE auth_sessions" in upgrade_sql
     assert "INSERT INTO memberships" in upgrade_sql
     assert "ADD COLUMN token_version" in upgrade_sql
     assert "DROP COLUMN organization_id" in upgrade_sql
@@ -192,10 +194,11 @@ def test_alembic_offline_upgrade_and_downgrade_sql(capsys):
 
     cfg_down = Config(str(alembic_ini))
     cfg_down.set_main_option("script_location", str(backend_dir / "migrations"))
-    command.downgrade(cfg_down, "62157e1708fd:8d7b8d10848e", sql=True)
+    command.downgrade(cfg_down, "head:8d7b8d10848e", sql=True)
     downgrade_sql = capsys.readouterr().out
 
     assert "UPDATE users AS u" in downgrade_sql
+    assert "DROP TABLE auth_sessions" in downgrade_sql
     assert "DROP TABLE action_tokens" in downgrade_sql
     assert "DROP TABLE memberships" in downgrade_sql
     assert "DROP TABLE registration_documents" in downgrade_sql

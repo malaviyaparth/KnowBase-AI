@@ -7,10 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token
 from app.database.session import get_db
+from app.models.auth_session import AuthSession
 from app.models.membership import Membership
 from app.models.user import User
 from app.repositories.membership_repository import MembershipRepository
 from app.repositories.user_repository import UserRepository
+from app.services.session_service import active_sessions
 
 bearer_scheme = HTTPBearer(auto_error=False)
 _UNAUTHORIZED = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
@@ -29,6 +31,8 @@ def get_current_token_payload(
         if not user_id or isinstance(token_ver, bool) or not isinstance(token_ver, int):
             raise _UNAUTHORIZED
         UUID(str(user_id))
+        if "sid" in payload:
+            UUID(str(payload["sid"]))
     except (jwt.PyJWTError, ValueError, TypeError, HTTPException):
         raise _UNAUTHORIZED
 
@@ -45,6 +49,14 @@ def get_current_user(
         raise _UNAUTHORIZED
     if payload["ver"] != user.token_version:
         raise _UNAUTHORIZED
+    # Pre-migration JWTs have no session and expire without refresh.
+    if "sid" in payload:
+        session = db.scalar(active_sessions().where(
+            AuthSession.id == UUID(payload["sid"]), AuthSession.user_id == user.id,
+            AuthSession.token_version == user.token_version,
+        ))
+        if session is None:
+            raise _UNAUTHORIZED
     return user
 
 

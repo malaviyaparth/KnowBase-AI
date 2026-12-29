@@ -25,6 +25,10 @@ class LoginResponse(BaseModel):
     memberships: list[MembershipSummary] = []
 
 
+class RefreshResponse(LoginResponse):
+    selected_organization_id: UUID | None
+
+
 class SelectCompanyRequest(BaseModel):
     organization_id: UUID
 

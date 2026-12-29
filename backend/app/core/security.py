@@ -49,7 +49,9 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return False
 
 
-def create_access_token(user: User, organization_id: uuid.UUID | None = None) -> tuple[str, int]:
+def create_access_token(
+    user: User, organization_id: uuid.UUID | None = None, *, session_id: uuid.UUID | None = None
+) -> tuple[str, int]:
     now = datetime.now(timezone.utc)
     expires = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     payload: dict[str, object] = {
@@ -58,6 +60,9 @@ def create_access_token(user: User, organization_id: uuid.UUID | None = None) ->
         "iat": now,
         "exp": expires,
     }
+    if session_id is not None:
+        payload["sid"] = str(session_id)
+        payload["jti"] = str(uuid.uuid4())
     if organization_id is not None:
         payload["org"] = str(organization_id)
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM), int((expires - now).total_seconds())

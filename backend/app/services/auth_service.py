@@ -14,7 +14,6 @@ from app.core.config import (
 )
 from app.core.constants import PLATFORM_ROLE_IDS, ActionTokenPurpose
 from app.core.security import (
-    create_access_token,
     hash_password,
     validate_password,
     verify_password,
@@ -52,7 +51,7 @@ def login(
     identifier: str,
     password: str,
     request: Request,
-) -> tuple[str, int, User, list[Membership]]:
+) -> tuple[User, list[Membership], UUID | None]:
     user_repo = UserRepository()
     membership_repo = MembershipRepository()
     client_ip = request.client.host if request.client else "unknown"
@@ -124,12 +123,10 @@ def login(
             logger.warning("Redis unavailable while clearing login limit: %s", exc.__class__.__name__)
 
     user_repo.update(db, user, last_login_at=datetime.now(timezone.utc))
-    db.commit()
-    token, expires_in = create_access_token(user, organization_id=selected_org_id)
-    return token, expires_in, user, memberships
+    return user, memberships, selected_org_id
 
 
-def select_company(db: Session, user: User, organization_id: UUID) -> tuple[str, int, Membership]:
+def select_company(db: Session, user: User, organization_id: UUID) -> Membership:
     if user.role_id is not None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -143,8 +140,7 @@ def select_company(db: Session, user: User, organization_id: UUID) -> tuple[str,
             detail="You do not have access to this organization",
         )
 
-    token, expires_in = create_access_token(user, organization_id=membership.organization_id)
-    return token, expires_in, membership
+    return membership
 
 
 def update_profile(db: Session, user: User, full_name: str) -> User:

@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { logout, refreshSession, setActiveSession, subscribeSession, type RestoredSession } from './api/session.js'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import { AlertCircle, ArrowLeft, LogOut } from 'lucide-react'
+import { AlertCircle, ArrowLeft, LoaderCircle, LogOut } from 'lucide-react'
 import type {
   CurrentUserResponse,
   LoginMembership,
@@ -87,7 +88,16 @@ function ForbiddenView({
   )
 }
 
+function restore(data: RestoredSession): AuthSession {
+  return {
+    ...data,
+    selectedMembership: data.memberships.find(m => m.organization_id === data.selected_organization_id) ?? null,
+  }
+}
+
 function App() {
+  const [startup, setStartup] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [logoutFailed, setLogoutFailed] = useState(false)
   const [session, setSession] = useState<AuthSession | null>(null)
   const [loginNotice, setLoginNotice] = useState('')
   const navigate = useNavigate()
@@ -98,6 +108,7 @@ function App() {
       ...loginResponse,
       selectedMembership: loginResponse.memberships.length === 1 ? loginResponse.memberships[0] : null,
     }
+    setActiveSession({ ...loginResponse, selected_organization_id: nextSession.selectedMembership?.organization_id ?? null }, true)
     setSession(nextSession)
 
     if (nextSession.user.role === 'SuperAdmin') {
@@ -112,6 +123,8 @@ function App() {
   }
 
   const handleOrganizationSelected = (result: SelectOrganizationResponse) => {
+    if (!session) return
+    setActiveSession({ ...session, ...result, selected_organization_id: result.membership.organization_id }, true)
     setSession((current) => current ? {
       ...current,
       access_token: result.access_token,
@@ -126,23 +139,50 @@ function App() {
     setSession((current) => current ? { ...current, user: updatedUser } : current)
   }, [])
 
-  const handleLogout = useCallback(() => {
-    setSession(null)
-    navigate('/', { replace: true })
+  const handleLogout = useCallback(async () => {
+    try {
+      await logout()
+      setLogoutFailed(false)
+      setSession(null)
+      navigate('/', { replace: true })
+    } catch {
+      setLogoutFailed(true)
+    }
   }, [navigate])
 
   const handleActivationLoginNavigation = useCallback(() => {
-    setSession(null)
-    navigate('/', { replace: true })
-  }, [navigate])
+    if (session) void handleLogout()
+    else navigate('/', { replace: true })
+  }, [navigate, session, handleLogout])
 
   const handleSessionExpired = useCallback(() => {
+    setActiveSession(null)
     setSession(null)
     setLoginNotice('Your session has expired. Please sign in again.')
     navigate('/', { replace: true })
   }, [navigate])
 
+  useEffect(() => {
+    if (startup !== 'loading') return
+    let current = true
+    refreshSession().then(data => {
+      if (!current) return
+      setActiveSession(data)
+      setSession(data ? restore(data) : null)
+      setStartup('ready')
+    }).catch(() => {
+      if (current) setStartup('failed')
+    })
+    return () => { current = false }
+  }, [startup])
+
+  useEffect(() => subscribeSession(data => {
+    if (data) setSession(restore(data))
+    else handleSessionExpired()
+  }), [handleSessionExpired])
+
   const handlePasswordChanged = useCallback((detail: string) => {
+    setActiveSession(null, true)
     setSession(null)
     setLoginNotice(`${detail} Please sign in with your new password.`)
     navigate('/', { replace: true })
@@ -168,6 +208,20 @@ function App() {
       return 'Select organization'
     }
     return 'Return home'
+  }
+
+  if (startup === 'loading') {
+    return <div className="profile-loading" role="status"><LoaderCircle size={18} className="loading-icon" aria-hidden="true" /> Loading session…</div>
+  }
+  if (startup === 'failed' || logoutFailed) {
+    return (
+      <main className="profile-shell">
+        <div role="alert">
+          {logoutFailed ? 'Unable to sign out.' : 'Unable to restore your session.'} Check your connection.
+          <button className="primary-button" onClick={logoutFailed ? handleLogout : () => setStartup('loading')}>Try again</button>
+        </div>
+      </main>
+    )
   }
 
   const rootRedirect = session ? getAuthenticatedLandingPath(session) : null

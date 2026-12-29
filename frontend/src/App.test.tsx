@@ -1,7 +1,8 @@
 import { StrictMode } from 'react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { render, screen, waitFor } from '@testing-library/react'
+import api from './api/axios.js'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.js'
@@ -151,14 +152,16 @@ function LocationProbe() {
   )
 }
 
-function renderApp(initialEntries: string[] = ['/'], strict = false) {
+async function renderApp(initialEntries: string[] = ['/'], strict = false) {
   const tree = (
     <MemoryRouter initialEntries={initialEntries}>
       <App />
       <LocationProbe />
     </MemoryRouter>
   )
-  return render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+  const result = render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+  await act(async () => {})
+  return result
 }
 
 const emptyDashboardData: platformApi.SuperAdminDashboardData = {
@@ -192,6 +195,10 @@ const emptyAdminDashboardData: platformApi.AdminDashboardData = {
 describe('Modules 1-9 routing, guards, and bug fixes', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(api, 'post').mockImplementation(async url => {
+      if (url === '/api/auth/logout') return { data: {} }
+      throw makeAxiosError(401)
+    })
     mockedPlatform.fetchSuperAdminDashboard.mockResolvedValue(emptyDashboardData)
     mockedPlatform.fetchAdminDashboard.mockResolvedValue(emptyAdminDashboardData)
     mockedCompanyDashboard.fetchCompanyDashboard.mockResolvedValue({
@@ -206,39 +213,69 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     mockedInvitations.listMemberInvitations.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
   })
 
-  it('redirects unauthenticated protected routes and /login to /', () => {
-    const first = renderApp(['/profile'])
+  const restored = {
+    access_token: 'restored', token_type: 'bearer', expires_in: 900,
+    user: { id: 'u', username: 'user', email: 'u@example.com', full_name: 'User', role: null },
+    memberships: [
+      { organization_id: 'a', name: 'Alpha', role: 'Employee', department_id: 'd' },
+      { organization_id: 'b', name: 'Beta', role: 'CompanyOwner', department_id: null },
+    ],
+    selected_organization_id: 'b',
+  }
+
+  it.each(['/org', '/org/departments'])('restores the selected organization at %s before guards run', async path => {
+    vi.mocked(api.post).mockResolvedValueOnce({ data: restored })
+    await renderApp([path], true)
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('location-probe').textContent).toBe(path)
+    expect(screen.getAllByText('Beta').length).toBeGreaterThan(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(api.post).toHaveBeenCalledWith('/api/auth/logout', null, expect.anything())
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+  })
+
+  it('keeps the original protected URL on network failure and retries startup', async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(new AxiosError('Offline')).mockResolvedValueOnce({ data: restored })
+    await renderApp(['/org'])
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to restore')
+    expect(screen.getByTestId('location-probe').textContent).toBe('/org')
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Company Dashboard' })).toBeInTheDocument()
+  })
+
+  it('redirects unauthenticated protected routes and /login to /', async () => {
+    const first = await renderApp(['/profile'])
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
     first.unmount()
 
-    const second = renderApp(['/select-organization'])
+    const second = await renderApp(['/select-organization'])
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
     second.unmount()
 
-    const third = renderApp(['/platform/superadmin'])
+    const third = await renderApp(['/platform/superadmin'])
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
     third.unmount()
 
-    const fourth = renderApp(['/platform/admin'])
+    const fourth = await renderApp(['/platform/admin'])
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
     fourth.unmount()
 
-    const fifth = renderApp(['/platform/admins'])
+    const fifth = await renderApp(['/platform/admins'])
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
     fifth.unmount()
 
-    renderApp(['/login'])
+    await renderApp(['/login'])
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/')
   })
 
   it('validates login fields, handles 401/429 errors, and supports multi-org selection & profile sync', async () => {
     const user = userEvent.setup()
-    renderApp(['/'])
+    await renderApp(['/'])
 
     await user.click(screen.getByRole('button', { name: /sign in/i }))
     expect(screen.getByText('Enter your email or username.')).toBeInTheDocument()
@@ -288,7 +325,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     expect(await screen.findByRole('heading', { name: 'Company Dashboard' })).toBeInTheDocument()
 
     mockedAuth.getCurrentUser.mockRejectedValueOnce(makeAxiosError(500, 'Down'))
-    await user.click(screen.getAllByRole('link', { name: 'My Profile' })[0])
+    await user.click(screen.getAllByRole('link', { name: 'Profile' })[0])
 
     expect(await screen.findByRole('heading', { name: 'My Profile' })).toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable/i)
@@ -345,7 +382,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
     })
     mockedAuth.resetPassword.mockResolvedValueOnce({ detail: 'Password reset successfully' })
 
-    renderApp(['/activate#token=reset-token-123'], true)
+    await renderApp(['/activate#token=reset-token-123'], true)
 
     expect(await screen.findByRole('heading', { name: 'Reset your password' })).toBeInTheDocument()
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/reset-password')
@@ -363,7 +400,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
   })
 
   it('scrubs hash token on direct /reset-password mount', async () => {
-    renderApp(['/reset-password#token=direct-secret-token'])
+    await renderApp(['/reset-password#token=direct-secret-token'])
     expect(screen.getByRole('heading', { name: 'Reset your password' })).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByTestId('location-probe')).toHaveTextContent('/reset-password')
@@ -391,7 +428,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
         username: 'freshuser',
       })
 
-    renderApp(['/activate#token=invite-tok'])
+    await renderApp(['/activate#token=invite-tok'])
 
     expect(await screen.findByRole('heading', { name: 'Activate your account' })).toBeInTheDocument()
 
@@ -417,7 +454,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
       detail: 'If an account with that email exists, a password reset link has been sent',
     })
 
-    renderApp(['/forgot-password'])
+    await renderApp(['/forgot-password'])
     await user.type(screen.getByLabelText('Email address'), 'user@acme.com')
     await user.click(screen.getByRole('button', { name: 'Send Reset Link' }))
 
@@ -523,7 +560,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
       department_id: null,
     })
 
-    renderApp(['/'])
+    await renderApp(['/'])
     await user.type(screen.getByLabelText('Email or username'), 'admin1')
     await user.type(screen.getByLabelText('Password'), 'AdminPass1!')
     await user.click(screen.getByRole('button', { name: /sign in/i }))
@@ -573,7 +610,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
       ],
     })
 
-    renderApp(['/'])
+    await renderApp(['/'])
     await user.type(screen.getByLabelText('Email or username'), 'emp1')
     await user.type(screen.getByLabelText('Password'), 'EmpPass1!')
     await user.click(screen.getByRole('button', { name: /sign in/i }))
@@ -602,7 +639,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
       makeAxiosError(409, 'Email already belongs to an existing account'),
     )
 
-    renderApp(['/activate#token=admin-tok'])
+    await renderApp(['/activate#token=admin-tok'])
 
     expect(await screen.findByRole('heading', { name: 'Activate your account' })).toBeInTheDocument()
     expect(document.title).toBe('Activate account · KnowBase AI')
@@ -618,7 +655,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
 
   it('navigates between login and public company registration route without authentication', async () => {
     const user = userEvent.setup()
-    renderApp(['/'])
+    await renderApp(['/'])
 
     const registerLink = await screen.findByRole('link', { name: 'Register your company' })
     await user.click(registerLink)
@@ -634,7 +671,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
   it('redirects unauthenticated /platform/requests to / and guards /platform/requests for SuperAdmin, Admin, and company users', async () => {
     const user = userEvent.setup()
 
-    renderApp(['/platform/requests'])
+    await renderApp(['/platform/requests'])
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(mockedPlatform.listCompanyRequests).not.toHaveBeenCalled()
 
@@ -780,7 +817,7 @@ describe('Modules 1-9 routing, guards, and bug fixes', () => {
   it('guards /platform/organizations for unauthenticated, Admin, SuperAdmin, and company users', async () => {
     const user = userEvent.setup()
 
-    renderApp(['/platform/organizations'])
+    await renderApp(['/platform/organizations'])
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(mockedPlatform.listOrganizations).not.toHaveBeenCalled()
 

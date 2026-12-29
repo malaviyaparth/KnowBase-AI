@@ -1,14 +1,16 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 
+from app.core import config
 from app.core.constants import RoleEnum
 from app.core.deps import get_current_membership, require_company_roles, require_platform_roles
 from app.core.security import decode_access_token, hash_password
 from app.database.session import get_db
 from app.main import application
+from app.models.auth_session import AuthSession
 from app.models.department import Department
 from app.models.membership import Membership
 from app.models.organization import Organization
@@ -130,6 +132,7 @@ def test_platform_user_login_and_me_and_change_password(client, auth_db):
         headers=headers,
     )
     assert cp_resp.status_code == 200
+    assert client.post("/api/auth/refresh").status_code == 401
     assert client.get("/api/auth/me", headers=headers).status_code == 401
 
 
@@ -295,10 +298,18 @@ def test_two_company_user_gets_correct_role_per_company_and_cannot_access_other_
     assert client.get("/_test-auth-probe/company-employee", headers=headers_b).status_code == 200
     assert client.get("/_test-auth-probe/company-owner", headers=headers_b).status_code == 403
 
+    refreshed = client.post("/api/auth/refresh")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["selected_organization_id"] == str(org_b.id)
+    restored = {"Authorization": "Bearer " + refreshed.json()["access_token"]}
+    assert client.get("/_test-auth-probe/company-employee", headers=restored).status_code == 200
+    assert client.get("/_test-auth-probe/company-owner", headers=restored).status_code == 403
+
     # 5. Live DB check on every request: deactivating membership revokes access immediately
     m_b.is_active = False
     db.commit()
     assert client.get("/_test-auth-probe/company-any", headers=headers_b).status_code == 403
+    assert client.post("/api/auth/refresh").status_code == 401
 
     # 6. Company user can also change password and old tokens become invalid
     cp = client.post(
@@ -371,3 +382,67 @@ def test_login_rate_limit_blocks_after_5_failures(client, auth_db, monkeypatch):
     fifth = client.post("/api/auth/login", json={"identifier": "nobody", "password": "wrong"})
     assert fifth.status_code == 429
     assert "Retry-After" in fifth.headers
+
+
+@pytest.fixture()
+def credentials(auth_db):
+    db, _ = auth_db
+    db.add(User(username="browser", email="browser@example.com", full_name="Browser",
+                password_hash=hash_password("BrowserPass1!"), role_id=RoleEnum.ADMIN, is_active=True))
+    db.commit()
+    return {"identifier": "browser", "password": "BrowserPass1!"}
+
+
+def test_session_rotation_and_logout(client, credentials, auth_db):
+    login = client.post("/api/auth/login", json=credentials)
+    cookie = login.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Path=/api/auth" in cookie
+    old = client.cookies["kb_refresh"]
+    assert old not in login.text
+    db, _ = auth_db
+    assert db.query(AuthSession).one().refresh_hash != old
+    for endpoint in ["login", "refresh", "logout"]:
+        assert client.post("/api/auth/" + endpoint, json=credentials,
+                           headers={"Origin": "https://untrusted.example"}).status_code == 403
+    fresh = client.post("/api/auth/refresh")
+    assert fresh.status_code == 200
+    assert fresh.json()["access_token"] != login.json()["access_token"]
+    current = client.cookies["kb_refresh"]
+    assert current != old and current not in fresh.text
+    assert client.post("/api/auth/refresh", headers={"Cookie": "kb_refresh=" + old}).status_code == 401
+    headers = {"Authorization": "Bearer " + fresh.json()["access_token"]}
+    assert client.get("/api/auth/me", headers=headers).status_code == 200
+    assert client.post("/api/auth/logout").status_code == 200
+    assert "kb_refresh" not in client.cookies
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+    assert client.post("/api/auth/refresh", headers={"Cookie": "kb_refresh=" + current}).status_code == 401
+
+
+def test_independent_logins_and_logout_all(client, credentials):
+    other = TestClient(application)
+    client.post("/api/auth/login", json=credentials)
+    second = other.post("/api/auth/login", json=credentials)
+    headers = {"Authorization": "Bearer " + second.json()["access_token"]}
+    client.post("/api/auth/logout")
+    assert other.post("/api/auth/refresh").status_code == 200
+    client.post("/api/auth/login", json=credentials)
+    assert other.post("/api/auth/logout-all", headers=headers).status_code == 200
+    assert client.post("/api/auth/refresh").status_code == 401
+    assert other.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_secure_cookie_and_credentialed_cors(client, credentials, monkeypatch):
+    monkeypatch.setattr(config, "COOKIE_SECURE", True)
+    response = client.post("/api/auth/login", json=credentials, headers={"Origin": config.AUTH_ORIGIN})
+    assert "Secure" in response.headers["set-cookie"]
+    assert response.headers["access-control-allow-origin"] == config.AUTH_ORIGIN
+    assert response.headers["access-control-allow-credentials"] == "true"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_session_expiration(client, credentials, auth_db):
+    client.post("/api/auth/login", json=credentials)
+    db, _ = auth_db
+    db.query(AuthSession).one().expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    db.commit()
+    assert client.post("/api/auth/refresh").status_code == 401
